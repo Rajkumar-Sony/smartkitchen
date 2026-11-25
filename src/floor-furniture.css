@@ -1,0 +1,231 @@
+/* Simple floor tables. Loaded last so these rules win. */
+
+.floor-plan-card,
+.floor-plan-card .panel-inner,
+.floor-plan-room {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.floor-plan-room {
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  overflow: visible;
+}
+
+.floor-plan-room .plan-table,
+.floor-plan-room .plan-table.square,
+.floor-plan-room .plan-table.rect,
+.floor-plan-room .plan-table.round,
+.floor-plan-room .plan-table.occupied,
+.floor-plan-room .plan-table.reserved,
+.floor-plan-room .plan-table.available,
+.floor-plan-room .plan-table.selected {
+  position: relative;
+  display: block;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  max-width: none;
+  justify-self: stretch;
+  align-self: stretch;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #1c1c1c;
+}
+
+.floor-plan-room .plan-table.square,
+.floor-plan-room .plan-table.round {
+  grid-column: var(--col) / span 2;
+}
+
+.floor-plan-room .plan-table:disabled {
+  color: var(--color-ink);
+}
+
+.floor-plan-room .plan-table.selected {
+  z-index: 1;
+}
+
+.floor-plan-room .plan-table:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 3px;
+}
+
+.setting {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.place {
+  position: relative;
+  width: min(100%, 116px);
+  height: 68px;
+}
+
+.plan-table .chairs {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.chair {
+  position: absolute;
+  width: 26px;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line-strong);
+  box-shadow: 0 1px 0 var(--color-line);
+}
+
+.chair[data-pos="n"],
+.chair[data-pos="n1"],
+.chair[data-pos="n2"],
+.chair[data-pos="n3"] { top: -4px; }
+
+.chair[data-pos="s"],
+.chair[data-pos="s1"],
+.chair[data-pos="s2"],
+.chair[data-pos="s3"] { bottom: -4px; }
+
+.chair[data-pos="n"],
+.chair[data-pos="s"] { left: 50%; transform: translateX(-50%); }
+
+.chair[data-pos="n1"],
+.chair[data-pos="s1"] { left: 18%; }
+
+.chair[data-pos="n2"],
+.chair[data-pos="s2"] { right: 18%; }
+
+.chair[data-pos="n3"],
+.chair[data-pos="s3"] { left: 50%; transform: translateX(-50%); }
+
+.plan-table.seats-6 .chair[data-pos="n1"],
+.plan-table.seats-6 .chair[data-pos="s1"] { left: 8%; }
+
+.plan-table.seats-6 .chair[data-pos="n2"],
+.plan-table.seats-6 .chair[data-pos="s2"] { right: 8%; left: auto; }
+
+.tabletop {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 1.5px solid var(--color-green);
+  border-radius: 16px;
+  background: var(--color-green-soft);
+  box-shadow: none;
+  color: var(--color-ink);
+}
+
+.plan-table.available .tabletop {
+  background: var(--color-surface);
+  border-color: var(--color-line-strong);
+}
+
+.plan-table.reserved .tabletop {
+  background: var(--color-surface-muted);
+  border-color: var(--color-line-strong);
+}
+
+.plan-table.selected .tabletop {
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-primary-soft);
+}
+.plan-table.selected .chair { border-color: var(--color-primary); }
+
+.tabletop strong {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+.table-meta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  color: #243028;
+  line-height: 1;
+}
+
+.table-meta svg {
+  width: 12px;
+  height: 12px;
+  color: #243028;
+}
+
+.tabletop small {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  color: #243028;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+.plan-table .plan-dot {
+  z-index: 4;
+  top: 2px;
+  right: 2px;
+  font-size: 8px;
+  line-height: 1.15;
+  padding: 1px 4px;
+  pointer-events: none;
+}
+
+.floor-plan-legend .swatch.selected {
+  background: var(--color-primary-soft);
+  border: 1px solid var(--color-primary);
+  box-sizing: border-box;
+}
+
+.floor-table-list button {
+  grid-template-columns: 4rem 1fr 1fr 1fr 1fr;
+}
+
+.floor-table-list strong {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+@media (max-width: 720px) {
+  .floor-plan-card .panel-inner { padding: 12px; }
+  .floor-plan-room {
+    gap: 8px 2px;
+    padding: 20px 4px 8px;
+    grid-template-rows: 72px 72px 84px 72px 44px;
+    grid-template-columns: repeat(12, minmax(24px, 1fr));
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+  }
+  .place { width: min(100%, 96px); height: 56px; }
+  .tabletop strong { font-size: 16px; }
+  .chair { width: 18px; height: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plan-table,
+  .plan-table .tabletop,
+  .plan-table .chair {
+    transition: none;
+    animation: none;
+  }
+}

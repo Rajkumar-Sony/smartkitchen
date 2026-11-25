@@ -1,0 +1,40 @@
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowRight, CakeSlice, Check, CircleMinus, CirclePlus, Clock3, Coffee, Leaf, Search, ShoppingBag, Soup, Trash2, Utensils, WalletCards } from 'lucide-react'
+import { useNavigate, useSearchParams } from 'react-router'
+import { toast } from 'sonner'
+import { MenuPhoto } from '../components/Skeletons'
+import { CustomSelect } from '../components/CustomSelect'
+import { Button } from '../components/ui/button'
+import { PageTitle } from '../components/Primitives'
+import { money } from '../lib/utils'
+import { useRestaurant } from '../store/restaurant-store'
+import type { MenuItem } from '../types'
+const categories=['Popular','Small plates','Mains','Desserts','Drinks']
+type CartItem=MenuItem & { qty:number; note:string }
+function ProductIcon({ id }: { id: string }) {
+ if (id === 'salad') return <Leaf size={27} strokeWidth={1.6}/>
+ if (id === 'cake') return <CakeSlice size={27} strokeWidth={1.6}/>
+ if (id === 'soup') return <Soup size={27} strokeWidth={1.6}/>
+ if (['chai','lemonade','espresso'].includes(id)) return <Coffee size={27} strokeWidth={1.6}/>
+ return <Utensils size={27} strokeWidth={1.6}/>
+}
+export function Pos(){
+ const {menu,tables,addOrder}=useRestaurant(); const navigate=useNavigate(); const [params]=useSearchParams(); const requested=params.get('table'); const [category,setCategory]=useState('Popular'); const [mode,setMode]=useState<'table'|'takeaway'>('table'); const [tableId,setTableId]=useState(requested && tables.some((table)=>table.id===requested)?requested:'T08'); const [cart,setCart]=useState<Record<string,CartItem>>({}); const [search,setSearch]=useState('');
+ useEffect(()=>{ if(requested && tables.some((table)=>table.id===requested)){ setTableId(requested); setMode('table') } },[requested, tables]);
+ const availableItems=menu.filter(item=>item.available); const products=useMemo(()=>availableItems.filter(item=>(category==='Popular'?item.tag==='Bestseller'||item.tag==='Popular'||item.id==='paneer'||item.id==='salad':item.category===category)&&(!search||item.name.toLowerCase().includes(search.toLowerCase()))),[availableItems,category,search]); const cartItems=Object.values(cart); const subtotal=cartItems.reduce((sum,item)=>sum+item.price*item.qty,0); const count=cartItems.reduce((sum,item)=>sum+item.qty,0);
+ const add=(item:MenuItem)=>setCart(state=>({...state,[item.id]:{...item,qty:(state[item.id]?.qty??0)+1,note:state[item.id]?.note??''}})); const updateNote=(id:string,note:string)=>setCart(state=>({...state,[id]:{...state[id],note}})); const remove=(id:string)=>setCart(state=>{const next={...state}; if(next[id]?.qty>1)next[id]={...next[id],qty:next[id].qty-1};else delete next[id];return next});
+ const send=()=>{if(!count)return;addOrder(mode==='table'?tableId:'TAKEAWAY',cartItems.map(({name,qty,price,note})=>({name,qty,price,note:note||undefined})));toast.success('Order sent to the kitchen',{description:`${count} items · ${money(subtotal)}`});setCart({});navigate('/orders')};
+ return <div className="page-content pos-page"><PageTitle eyebrow="Point of sale · order entry" title="Take an order" description="Quick, accurate ordering for table service and takeaway." action={<div className="pos-session-pill"><span className="pos-session-dot"/>Register 01 <i/> Shift open</div>}/>
+  <div className="pos-workspace"><section className="pos-catalog panel"><div className="pos-panel-head"><div><span className="eyebrow">Menu</span><strong>Find a favorite</strong></div><label className="pos-search"><Search size={15}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search menu"/></label></div><div className="pos-category-tabs" role="group" aria-label="Menu categories">{categories.map((item)=><button key={item} type="button" aria-pressed={category===item} className={category===item?'active':''} onClick={()=>setCategory(item)}>{item}</button>)}</div>
+   <div className="pos-products">{products.map(item=><button className={`pos-product ${cart[item.id]?'in-cart':''}`} key={item.id} onClick={()=>add(item)}><span className={`pos-product-art art-${item.id}`}>{item.id==='pasta'?<MenuPhoto src="/images/truffle-mushroom-pasta.png" alt="Truffle mushroom pasta"/>:<ProductIcon id={item.id} />}{item.tag&&<i>{item.tag}</i>}</span><span className="pos-product-details"><strong>{item.name}</strong><small>{item.description}</small><b>{money(item.price)}</b></span><span className="pos-add-icon">{cart[item.id]?<b>{cart[item.id].qty}</b>:<CirclePlus size={19}/>}</span></button>)}{products.length===0&&<div className="pos-empty">No available items match that search.</div>}</div>
+   <div className="pos-catalog-footer"><span><i/> Menu availability syncs live</span><button onClick={()=>navigate('/menu')}>Manage menu <ArrowRight size={13}/></button></div>
+  </section>
+  <aside className="pos-check panel"><div className="pos-check-head"><div><span className="eyebrow">Current check</span><strong>New order</strong></div><button className="check-reset" onClick={()=>setCart({})} disabled={!count}>Clear</button></div><div className="pos-mode-toggle" role="group" aria-label="Service type"><button className={mode==='table'?'selected':''} onClick={()=>setMode('table')}><Utensils size={14}/> Table service</button><button className={mode==='takeaway'?'selected':''} onClick={()=>setMode('takeaway')}><ShoppingBag size={14}/> Takeaway</button></div>
+   {mode==='table'?<label className="pos-table-select"><span>Service table</span><CustomSelect className="pos-custom-select" value={tableId} onValueChange={setTableId} options={tables.map(t=>({value:t.id,label:`${t.id} · ${t.guests?`${t.guests} guests`:'Available'}`}))} ariaLabel="Service table"/></label>:<div className="takeaway-target"><span className="takeaway-mark"><ShoppingBag size={14}/></span><span><strong>Counter pickup</strong><small>Guest will collect at the counter</small></span><Check size={15}/></div>}
+   <div className="pos-check-divider"/><div className="pos-items-heading"><strong>Order items</strong><span>{count} {count===1?'item':'items'}</span></div>
+   <div className="pos-cart-list">{cartItems.length?cartItems.map(item=><div className="pos-cart-item" key={item.id}><div className="pos-cart-item-art"><span className={`mini-food mini-${item.id}`}>{item.name.charAt(0)}</span><div><strong>{item.name}</strong><small>{money(item.price)} each</small></div><b className="pos-line-total">{money(item.price*item.qty)}</b></div><label className="pos-item-note"><span>Note for kitchen</span><input value={item.note} onChange={event=>updateNote(item.id,event.target.value)} placeholder="No onions, sauce on side…" /></label><div className="pos-qty-controls"><button onClick={()=>remove(item.id)} aria-label={`Remove one ${item.name}`}><CircleMinus size={18}/></button><span>{item.qty}</span><button onClick={()=>add(item)} aria-label={`Add one ${item.name}`}><CirclePlus size={18}/></button><button className="pos-delete" onClick={()=>setCart(s=>{const next={...s};delete next[item.id];return next})} aria-label={`Remove ${item.name}`}><Trash2 size={14}/></button></div></div>):<div className="pos-cart-empty"><span className="cart-empty-icon"><ShoppingBag size={19}/></span><strong>Start with a menu item</strong><small>Tap a dish to add it to this order.</small></div>}</div>
+   {count>0&&<div className="pos-suggestion"><span><CirclePlus size={14}/></span><div><strong>Add a house salad</strong><small>₹280</small></div><button onClick={()=>{const salad=menu.find(item=>item.id==='salad');if(salad?.available)add(salad)}}>Add</button></div>}
+   <div className="pos-check-bottom"><div className="pos-subtotal"><span>Subtotal</span><strong>{money(subtotal)}</strong></div><div className="pos-tax-note">Taxes and payment are handled at the restaurant checkout.</div><Button className="button-primary pos-send" onClick={send} disabled={!count}><span><WalletCards size={15}/> Send to kitchen</span><b>{money(subtotal)} <ArrowRight size={15}/></b></Button><div className="pos-check-foot"><Clock3 size={12}/> Guest can pay at the table when ready</div></div>
+  </aside></div>
+ </div>
+}

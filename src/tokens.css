@@ -1,0 +1,217 @@
+/* Morrow House design tokens. Components consume these variables; do not duplicate the values. */
+:root {
+  color-scheme: light;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+
+  --font-sans: Inter, "Noto Sans JP", "Noto Sans Devanagari", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-brand: Figtree, Inter, "Noto Sans JP", "Noto Sans Devanagari", "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  --weight-page: 700;
+  --weight-section: 600;
+  --weight-card: 600;
+  --weight-kpi: 700;
+  --weight-product: 600;
+  --weight-body: 400;
+  --weight-nav: 500;
+  --weight-table-head: 600;
+  --weight-table: 400;
+  --weight-button: 600;
+  --weight-support: 400;
+  --weight-status: 600;
+
+  /* 16px root: 28 / 20 / 16 / 32 / 16 / 14 / 14 / 13 / 14 / 14 / 12 */
+  --type-page: 1.75rem;
+  --type-section: 1.25rem;
+  --type-card: 1rem;
+  --type-kpi: 2rem;
+  --type-product: 1rem;
+  --type-body: 0.875rem;
+  --type-nav: 0.875rem;
+  --type-table-head: 0.8125rem;
+  --type-table: 0.875rem;
+  --type-button: 0.875rem;
+  --type-support: 0.75rem;
+  --type-order: 1.25rem;
+  --type-timer: 1rem;
+  --type-status: 0.875rem;
+  --leading-tight: 1.2;
+  --leading-body: 1.5;
+
+  --space-4: 0.25rem;
+  --space-8: 0.5rem;
+  --space-12: 0.75rem;
+  --space-16: 1rem;
+  --space-20: 1.25rem;
+  --space-24: 1.5rem;
+  --space-32: 2rem;
+  --space-40: 2.5rem;
+  --space-48: 3rem;
+  --space-64: 4rem;
+
+  --color-bg: #F3F3F5;
+  --color-surface: #ffffff;
+  --color-surface-muted: #F8F8FA;
+  --color-surface-2: #F8F8FA;
+  --color-ink: #242329;
+  --color-ink-soft: #38373F;
+  --color-muted: #5D5C65;
+  --color-muted-2: #6D6B74;
+  --color-line: #E4E3E8;
+  --color-line-strong: #CFCED5;
+  --color-primary: #9b314c;
+  --color-primary-hover: #812840;
+  --color-primary-soft: #FCE9EF;
+  --color-primary-ink: #ffffff;
+  --color-gold: #8A5A12;
+  --color-gold-soft: #FFF2D8;
+  --color-accent-soft: #FCE9EF;
+  --color-green: #286344;
+  --color-green-soft: #E8F4EC;
+  --color-danger: #9C2F2F;
+  --color-danger-soft: #FBECEB;
+  --color-focus: #9b314c;
+
+  --radius-card: 0.75rem;
+  --radius-control: 0.5rem;
+  --card-border: 1px;
+  --card-padding: var(--space-20);
+  --card-gap: var(--space-16);
+  --shadow-card: 0 1px 2px rgb(28 25 23 / 5%), 0 8px 24px rgb(28 25 23 / 4%);
+
+  --sidebar-width: 15rem;
+  --sidebar-collapsed: 4rem;
+  --header-height: 4rem;
+  --control-height: 2.75rem;
+  --input-height: 2.75rem;
+  --touch-min: 3rem;
+  --icon-size: 1.25rem;
+  --icon-size-lg: 1.5rem;
+  --checkbox-size: 1.5rem;
+  --checkbox-radius: 0.375rem;
+  --checkbox-border-width: 2px;
+  --row-height: 3rem;
+  --row-compact: 2.5rem;
+
+  --card-kpi-min-height: 7.5rem;
+  --card-standard-min-height: 11.25rem;
+  --card-product-min-height: 18.75rem;
+  --card-category-width: 8.75rem;
+  --card-category-height: 6.25rem;
+  --card-order-min-height: 12.5rem;
+  --card-kitchen-min-height: 17.5rem;
+  --card-analytics-min-height: 20rem;
+  --card-target-sm: 15rem;
+  --card-target-md: 20rem;
+
+  --ink: var(--color-ink);
+  --ink-soft: var(--color-ink-soft);
+  --muted: var(--color-muted);
+  --muted-2: var(--color-muted-2);
+  --line: var(--color-line);
+  --line-strong: var(--color-line-strong);
+  --surface: var(--color-surface);
+  --bg: var(--color-bg);
+  --soft: var(--color-primary-soft);
+  --primary: var(--color-primary);
+  --primary-hover: var(--color-primary-hover);
+  --primary-soft: var(--color-primary-soft);
+  --amber: var(--color-gold);
+  --amber-soft: var(--color-gold-soft);
+  --green: var(--color-green);
+  --red: var(--color-danger);
+  --navy: var(--color-primary);
+  --navy-2: var(--color-primary);
+  --red-dark: var(--color-primary-hover);
+  --radius: var(--radius-card);
+  --shadow: var(--shadow-card);
+  --background: var(--color-surface);
+  --foreground: var(--color-ink);
+  --card: var(--color-surface);
+  --card-foreground: var(--color-ink);
+  --popover: var(--color-surface);
+  --popover-foreground: var(--color-ink);
+  --primary-foreground: var(--color-primary-ink);
+  --secondary: var(--color-surface-muted);
+  --secondary-foreground: var(--color-ink-soft);
+  --muted-foreground: var(--color-muted);
+  --accent: var(--color-primary-soft);
+  --accent-foreground: var(--color-primary);
+  --destructive: var(--color-danger);
+  --border: var(--color-line);
+  --input: var(--color-line-strong);
+  --ring: var(--color-focus);
+  font-family: var(--font-sans);
+  color: var(--color-ink);
+  background: var(--color-bg);
+}
+
+/* Kitchen display: same rose identity, larger type, dark surfaces. */
+.kitchen-page {
+  color-scheme: dark;
+
+  --type-page: 2rem;
+  --type-section: 1.5rem;
+  --type-card: 1.25rem;
+  --type-order: 2rem;
+  --type-timer: 1.75rem;
+  --type-product: 1.375rem;
+  --type-body: 1.125rem;
+  --type-button: 1.125rem;
+  --type-status: 1rem;
+  --type-support: 1rem;
+  --type-table: 1.125rem;
+  --type-table-head: 1rem;
+
+  --header-height: 4.5rem;
+  --control-height: 3.5rem;
+  --input-height: 3.5rem;
+  --touch-min: 3.5rem;
+  --icon-size: 1.5rem;
+  --icon-size-lg: 1.75rem;
+  --row-height: 4rem;
+
+  --color-bg: #121614;
+  --color-surface: #1C2420;
+  --color-surface-2: #24302A;
+  --color-surface-muted: #24302A;
+  --color-ink: #F4F7F4;
+  --color-ink-soft: #E3EBE5;
+  --color-muted: #C5D0C8;
+  --color-muted-2: #B7C4BB;
+  --color-line: #3D4C44;
+  --color-line-strong: #516158;
+  --color-primary: #9b314c;
+  --color-primary-hover: #b23d5a;
+  --color-primary-soft: #3C242C;
+  --color-primary-ink: #ffffff;
+  --color-gold: #E6C27A;
+  --color-gold-soft: #3A3224;
+  --color-accent-soft: #3C242C;
+  --color-green: #8FD0A8;
+  --color-green-soft: #1C3328;
+  --color-danger: #FFB4AE;
+  --color-danger-soft: #3C2424;
+  --color-focus: #F0D48A;
+  --shadow-card: none;
+
+  --ink: var(--color-ink);
+  --ink-soft: var(--color-ink-soft);
+  --muted: var(--color-muted);
+  --muted-2: var(--color-muted-2);
+  --line: var(--color-line);
+  --line-strong: var(--color-line-strong);
+  --surface: var(--color-surface);
+  --bg: var(--color-bg);
+  --primary: var(--color-primary);
+  --primary-hover: var(--color-primary-hover);
+  --primary-soft: var(--color-primary-soft);
+  --amber: var(--color-gold);
+  --amber-soft: var(--color-gold-soft);
+  --green: var(--color-green);
+  --red: var(--color-danger);
+  --shadow: var(--shadow-card);
+  color: var(--color-ink);
+  background: var(--color-bg);
+}

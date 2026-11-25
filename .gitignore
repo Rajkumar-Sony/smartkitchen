@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+.vite/
+.planning/
+.DS_Store
+*.local
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
