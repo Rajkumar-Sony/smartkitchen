@@ -8,7 +8,7 @@
 }
 
 .floor-plan-room {
-  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--grid-columns, 12), minmax(0, 1fr));
   overflow: visible;
 }
 
@@ -27,6 +27,7 @@
   min-width: 0;
   min-height: 0;
   max-width: none;
+  grid-column: var(--grid-col) / span 2;
   justify-self: stretch;
   align-self: stretch;
   padding: 0;
@@ -35,11 +36,6 @@
   background: transparent;
   box-shadow: none;
   color: #1c1c1c;
-}
-
-.floor-plan-room .plan-table.square,
-.floor-plan-room .plan-table.round {
-  grid-column: var(--col) / span 2;
 }
 
 .floor-plan-room .plan-table:disabled {
@@ -212,7 +208,7 @@
     gap: 8px 2px;
     padding: 20px 4px 8px;
     grid-template-rows: 72px 72px 84px 72px 44px;
-    grid-template-columns: repeat(12, minmax(24px, 1fr));
+    grid-template-columns: repeat(var(--grid-columns, 12), minmax(24px, 1fr));
     overflow-x: auto;
     overscroll-behavior-inline: contain;
   }
@@ -220,6 +216,9 @@
   .tabletop strong { font-size: 16px; }
   .chair { width: 18px; height: 8px; }
 }
+
+.floor-bar { grid-column: 1 / span var(--zone-span, 5); }
+.floor-kitchen { grid-column: var(--kitchen-start, 8) / span var(--zone-span, 5); }
 
 @media (prefers-reduced-motion: reduce) {
   .plan-table,

@@ -34,6 +34,19 @@ export function FloorPlan({ selectedId, onSelect }: { selectedId: string; onSele
   const [filter, setFilter] = useState<FloorFilter>('all')
   const [showList, setShowList] = useState(false)
   const seats = tables.reduce((sum, table) => sum + table.seats, 0)
+  const gridColumns = Math.max(12, ...tables.map((table) => table.column * 2))
+  const rowRanges = new Map<number, { min: number; max: number }>()
+  tables.forEach((table) => {
+    const range = rowRanges.get(table.row)
+    if (range) {
+      range.min = Math.min(range.min, table.column)
+      range.max = Math.max(range.max, table.column)
+    } else {
+      rowRanges.set(table.row, { min: table.column, max: table.column })
+    }
+  })
+  const zoneSpan = Math.max(1, Math.round(gridColumns * 5 / 12))
+  const kitchenStart = gridColumns - zoneSpan + 1
   const counts = useMemo(() => ({
     all: tables.length,
     occupied: tables.filter((table) => table.status === 'occupied').length,
@@ -74,7 +87,17 @@ export function FloorPlan({ selectedId, onSelect }: { selectedId: string; onSele
             {visible.length === 0 && <li className="floor-table-empty">No tables match this filter.</li>}
           </ul>
         ) : (
-          <div className="floor-plan-room" role="group" aria-label="Dining room floor plan. Scroll horizontally to reach all tables." tabIndex={0}>
+          <div
+            className="floor-plan-room"
+            style={{
+              ['--grid-columns' as string]: gridColumns,
+              ['--zone-span' as string]: zoneSpan,
+              ['--kitchen-start' as string]: kitchenStart,
+            }}
+            role="group"
+            aria-label="Dining room floor plan. Scroll horizontally to reach all tables."
+            tabIndex={0}
+          >
             <span className="floor-plant plant-nw" aria-hidden><Sprout size={16} /></span>
             <span className="floor-plant plant-ne" aria-hidden><Sprout size={16} /></span>
             <span className="floor-plant plant-sw" aria-hidden><Sprout size={16} /></span>
@@ -83,12 +106,16 @@ export function FloorPlan({ selectedId, onSelect }: { selectedId: string; onSele
               const help = requests.some((request) => request.status === 'open' && request.tableId === table.id)
               const late = orders.some((order) => order.tableId === table.id && isOpenOrderStatus(order.status) && Date.now() - order.createdAt > 20 * 60_000)
               const shown = matches(table, filter)
+              const rowRange = rowRanges.get(table.row)!
+              const rowSpan = (rowRange.max - rowRange.min + 1) * 2
+              const rowOffset = Math.floor((gridColumns - rowSpan) / 2)
+              const gridColumn = rowOffset + 1 + (table.column - rowRange.min) * 2
               return (
                 <button
                   key={table.id}
                   type="button"
                   className={`plan-table ${table.shape} seats-${table.seats} ${table.status} ${selectedId === table.id ? 'selected' : ''} ${shown ? '' : 'dimmed'}`}
-                  style={{ ['--col' as string]: table.column, ['--row' as string]: table.row, ['--span' as string]: table.shape === 'rect' ? 2 : 1 }}
+                  style={{ ['--grid-col' as string]: gridColumn, ['--row' as string]: table.row }}
                   aria-pressed={selectedId === table.id}
                   aria-label={`Table ${floorNumber(table.id)}, ${statusLabel(table)}, ${table.seats} seats`}
                   disabled={!shown}
