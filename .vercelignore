@@ -1,0 +1,12 @@
+.agents/
+.planning/
+.vercel/
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+supabase/.branches/
+supabase/.temp/
+*.local
+.env*

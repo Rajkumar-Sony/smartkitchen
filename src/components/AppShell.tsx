@@ -8,6 +8,7 @@ import { tableNumber } from '../lib/utils'
 import { isOpenOrderStatus } from '../lib/orders'
 import { useRestaurant } from '../store/restaurant-store'
 import type { ServicePeriod } from '../types'
+import { useAuth } from '../auth/AuthProvider'
 
 const links = [
   { label: 'Overview', to: '/', icon: LayoutDashboard },
@@ -28,6 +29,7 @@ const periods: Array<{ id: ServicePeriod; label: string }> = [
 ]
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const { session, signOut } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
   const { orders, requests, reservations, waitlist, readNotificationIds, menu, tables, servicePeriod, setServicePeriod, markNotificationRead, markAllNotificationsRead, refreshing } = useRestaurant()
@@ -42,18 +44,26 @@ export function AppShell({ children }: { children: ReactNode }) {
   const unread = notes.filter((note) => !note.read).length
   const titles: Record<string, string> = { '/': 'Restaurant operations', '/orders': 'Live orders', '/pos': 'Point of sale', '/floor': 'Floor plan', '/menu': 'Menu management', '/insights': 'Insights', '/settings': 'Settings' }
   const title = titles[location.pathname] ?? 'Restaurant'
+  const isManager = session?.role === 'owner' || session?.role === 'manager'
+  const visibleLinks = links.filter((link) => {
+    if (session?.role === 'kitchen') return false
+    if (['/menu','/insights'].includes(link.to)) return isManager
+    if (['/pos','/floor'].includes(link.to)) return isManager || session?.role === 'server'
+    return true
+  })
+  const visibleOps = ops.filter((link) => link.to !== '/kitchen' || ['owner','manager','kitchen'].includes(session?.role || ''))
   const jumps = useMemo(() => {
     const pages = [
-      ...links.map((link) => ({ label: link.label, hint: 'Page', to: link.to })),
-      ...ops.map((link) => ({ label: link.label, hint: 'Page', to: link.to })),
+      ...visibleLinks.map((link) => ({ label: link.label, hint: 'Page', to: link.to })),
+      ...visibleOps.map((link) => ({ label: link.label, hint: 'Page', to: link.to })),
       { label: 'Self-order kiosk', hint: 'Page', to: '/kiosk' },
-      { label: 'Settings', hint: 'Page', to: '/settings' },
+      ...(isManager ? [{ label: 'Settings', hint: 'Page', to: '/settings' }] : []),
     ]
     const tableJumps = tables.map((table) => ({ label: `Table ${tableNumber(table.id)}`, hint: table.status, to: `/?table=${table.id}` }))
     const dishes = menu.map((item) => ({ label: item.name, hint: item.category, to: '/menu' }))
     const needle = query.trim().toLowerCase()
     return [...pages, ...tableJumps, ...dishes].filter((item) => !needle || `${item.label} ${item.hint}`.toLowerCase().includes(needle)).slice(0, 8)
-  }, [query, tables, menu])
+  }, [query, tables, menu, visibleLinks, visibleOps])
 
   useEffect(() => { setNavOpen(false); setNotesOpen(false); setSearchOpen(false) }, [location.pathname, location.search])
   useEffect(() => { setActiveResult(0) }, [query, searchOpen])
@@ -88,12 +98,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           <button className="sidebar-collapse" type="button" aria-pressed={collapsed} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed((value) => !value)}><PanelLeftClose size={16} /></button>
         </div>
         <div className="venue-switch" aria-label="Current venue">
-          <span className="venue-avatar">M</span>
-          <span className="venue-info"><strong>Morrow House</strong><small>Indiranagar, Bengaluru</small></span>
+          <span className="venue-avatar">{session?.restaurant.name.slice(0, 1).toUpperCase() || 'S'}</span>
+          <span className="venue-info"><strong>{session?.restaurant.name || 'Restaurant'}</strong><small>Private workspace</small></span>
         </div>
         <div className="nav-caption">Workspace</div>
         <nav className="nav-list">
-          {links.map(({ label, to, icon: Icon }) => (
+          {visibleLinks.map(({ label, to, icon: Icon }) => (
             <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
               <Icon size={17} /><span>{label}</span>
               {to === '/orders' && openOrderCount > 0 && <span className="nav-badge tabular-nums">{openOrderCount}</span>}
@@ -102,7 +112,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
         <div className="nav-caption nav-caption-gap">Operations</div>
         <nav className="nav-list">
-          {ops.map(({ label, to, icon: Icon }) => (
+          {visibleOps.map(({ label, to, icon: Icon }) => (
             <NavLink key={to} to={to} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}><Icon size={17} /><span>{label}</span><span className="live-dot" /></NavLink>
           ))}
         </nav>
@@ -113,16 +123,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           <NavLink to="/pickup" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}><ChefHat size={17} /><span>Pickup / expo</span></NavLink>
         </nav>
         <div className="sidebar-spacer" />
-        <div className="upgrade-card">
+        {isManager && <div className="upgrade-card">
           <div className="upgrade-icon"><ChartColumnIncreasing size={16} /></div>
           <strong>Service insights</strong>
           <p>Review sales, order volume and guest feedback.</p>
           <button type="button" onClick={() => navigate('/insights')}>Open insights <span>↗</span></button>
-        </div>
-        <NavLink to="/settings" className={({ isActive }) => `nav-link settings-link ${isActive ? 'active' : ''}`}><Settings size={17} /><span>Settings</span></NavLink>
-        <button className="user-profile" type="button" onClick={() => navigate('/settings')}>
-          <span className="profile-avatar">AR</span>
-          <span className="profile-info"><strong>Aditya Rao</strong><small>Restaurant owner</small></span>
+        </div>}
+        {isManager && <NavLink to="/settings" className={({ isActive }) => `nav-link settings-link ${isActive ? 'active' : ''}`}><Settings size={17} /><span>Settings</span></NavLink>}
+        <button className="user-profile" type="button" onClick={() => { void signOut().then(() => navigate('/login')) }} aria-label="Sign out of smartkitchen">
+          <span className="profile-avatar">{session?.user.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'SK'}</span>
+          <span className="profile-info"><strong>{session?.user.name || 'Team member'}</strong><small>{session?.role || 'Restaurant staff'} · Sign out</small></span>
         </button>
       </aside>
       <main className="main-shell">
@@ -130,7 +140,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <button className="nav-toggle" type="button" aria-label="Open navigation" onClick={() => setNavOpen(true)}><Menu size={18} /></button>
           <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{title}</strong></div>
           <div className="topbar-actions">
-            <div className="service-menu">
+            {isManager && <div className="service-menu">
               <CustomSelect
                 className="service-menu-select"
                 value={servicePeriod}
@@ -138,7 +148,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 options={periods.map(({ id, label }) => ({ value: id, label }))}
                 ariaLabel="Service period"
               />
-            </div>
+            </div>}
             <span className="service-status"><span /> Service is live</span>
             <button className="icon-button search-trigger" type="button" aria-label="Search" onClick={() => { setSearchOpen(true); setNotesOpen(false) }}><Search size={17} /><kbd>⌘K</kbd></button>
             <div className="note-anchor">

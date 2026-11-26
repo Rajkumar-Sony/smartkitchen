@@ -8,6 +8,7 @@ import { Button } from '../components/ui/button'
 import { quoteCheck } from '../lib/check'
 import { money, tableNumber } from '../lib/utils'
 import { useRestaurant } from '../store/restaurant-store'
+import { initialTables, menuItems } from '../data/demo'
 import type { MenuItem, PaymentMethod } from '../types'
 
 type CartLine = { key: string; item: MenuItem; qty: number; modifiers: string[] }
@@ -15,7 +16,10 @@ const categories = ['Popular', 'Mains', 'Small plates', 'Desserts', 'Drinks']
 const checkoutSteps = ['Items', 'Service', 'Review', 'Checkout']
 
 export function Kiosk() {
-  const { menu, tables, addOrder, recordDemoPayment } = useRestaurant()
+  const { addOrder, recordDemoPayment } = useRestaurant()
+  const [menu, setMenu] = useState(menuItems)
+  const [demoMenuReady, setDemoMenuReady] = useState(false)
+  const tables = initialTables
   const [category, setCategory] = useState('Popular')
   const [query, setQuery] = useState('')
   const [cart, setCart] = useState<Record<string, CartLine>>({})
@@ -35,8 +39,24 @@ export function Kiosk() {
   const [pendingOrderId, setPendingOrderId] = useState('')
   const [paymentError, setPaymentError] = useState(false)
   const [confirmedOrderId, setConfirmedOrderId] = useState('')
+  useEffect(() => {
+    let active = true
+    void fetch('/api/demo/table/T08', { credentials: 'same-origin' })
+      .then(async (response) => response.ok ? response.json() : null)
+      .then((result: { menu?: typeof menu } | null) => {
+        if (!active) return
+        if (result?.menu) setMenu(result.menu.map((item) => ({ ...menuItems.find((demoItem) => demoItem.id === item.id), ...item })))
+        setDemoMenuReady(true)
+      })
+      .catch(() => { if (active) setDemoMenuReady(true) })
+    return () => { active = false }
+  }, [])
   const available = menu.filter((item) => item.available)
-  const products = useMemo(() => available.filter((item) => (category === 'Popular' ? item.tag === 'Popular' || item.tag === 'Bestseller' : item.category === category) && (!query || item.name.toLowerCase().includes(query.toLowerCase()))), [available, category, query])
+  const products = useMemo(() => available.filter((item) => {
+    const popularItems = available.filter((candidate) => candidate.tag === 'Popular' || candidate.tag === 'Bestseller')
+    const inCategory = category === 'Popular' ? (popularItems.length ? popularItems.includes(item) : true) : item.category === category
+    return inCategory && (!query || item.name.toLowerCase().includes(query.toLowerCase()))
+  }), [available, category, query])
   const lines = Object.values(cart)
   const subtotal = lines.reduce((sum, line) => sum + line.item.price * line.qty, 0)
   const discount = couponApplied ? Math.min(100, Math.round(subtotal * 0.1)) : 0
@@ -54,6 +74,8 @@ export function Kiosk() {
     heading.focus({ preventScroll: true })
     heading.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' })
   }, [checkoutStep])
+
+  if (!demoMenuReady) return <main className="kiosk-page"><div className="auth-loading" role="status">Loading the demo menu…</div></main>
 
   const add = (item: MenuItem, modifiers: string[] = []) => {
     if (!item.available) return
@@ -74,7 +96,7 @@ export function Kiosk() {
     if (coupon.trim().toUpperCase() === 'MORROW10') { setCouponApplied(true); setCouponMessage('10% off applied · demo offer') }
     else { setCouponApplied(false); setCouponMessage('Try MORROW10 for a demo offer') }
   }
-  const startOrder = () => addOrder(fulfillment === 'dineIn' ? tableId : 'TAKEAWAY', lines.map((line) => ({ name: line.item.name, qty: line.qty, price: line.item.price, modifiers: line.modifiers })), { source: 'kiosk', fulfillment, discountAmount: discount, status: method === 'cash' ? 'new' : 'awaitingPayment' })
+  const startOrder = () => addOrder(fulfillment === 'dineIn' ? tableId : 'TAKEAWAY', lines.map((line) => ({ name: line.item.name, qty: line.qty, price: line.item.price, modifiers: line.modifiers })), { source: 'kiosk', fulfillment, discountAmount: discount, status: method === 'cash' ? 'new' : 'awaitingPayment', publicDemo: true })
   const completePayment = (outcome: 'approved' | 'declined') => {
     let orderId = pendingOrderId
     if (!orderId) {
@@ -86,7 +108,7 @@ export function Kiosk() {
       setStage('confirmed')
       return
     }
-    recordDemoPayment({ tableId: fulfillment === 'dineIn' ? tableId : 'TAKEAWAY', orderId, amount: food, tip, method, outcome })
+    recordDemoPayment({ tableId: fulfillment === 'dineIn' ? tableId : 'TAKEAWAY', orderId, amount: food, tip, method, outcome, publicDemo: true })
     if (outcome === 'approved') {
       setConfirmedOrderId(orderId)
       setPaymentError(false)

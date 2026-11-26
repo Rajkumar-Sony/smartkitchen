@@ -1,7 +1,10 @@
 node_modules/
 dist/
 coverage/
+playwright-report/
+test-results/
 .vite/
+.vercel/
 .planning/
 .DS_Store
 *.local
@@ -9,3 +12,5 @@ coverage/
 .env
 .env.*
 !.env.example
+supabase/.branches/
+supabase/.temp/

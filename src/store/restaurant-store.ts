@@ -1,11 +1,12 @@
 import { create } from 'zustand'
 import { initialOrders, initialReadNotificationIds, initialRequests, initialReservations, initialTables, initialWaitlist, menuItems } from '../data/demo'
 import { buildNotifications } from '../lib/notifications'
+import { persist, persistQuietly } from '../api/persist'
 import type { AddOrderOptions, MenuItem, OrderItem, OrderStatus, PaymentAllocation, PaymentMethod, PaymentOutcome, PaymentRecord, PaymentStatus, Reservation, RestaurantOrder, RestaurantTable, ServicePeriod, WaitlistEntry } from '../types'
 
 type Request = { id: string; tableId: string; kind: string; status: 'open' | 'done'; createdAt: number }
 type Scenario = 'standard' | 'quiet' | 'busy' | 'error'
-type PaymentInput = { tableId: string; orderId?: string; amount: number; tip?: number; method: PaymentMethod; outcome: PaymentOutcome; allocations?: PaymentAllocation[] }
+type PaymentInput = { tableId: string; orderId?: string; amount: number; tip?: number; method: PaymentMethod; outcome: PaymentOutcome; allocations?: PaymentAllocation[]; publicDemo?: boolean }
 type RestaurantState = {
   tables: RestaurantTable[]
   orders: RestaurantOrder[]
@@ -35,13 +36,26 @@ type RestaurantState = {
   setServicePeriod: (period: ServicePeriod) => void
   toggleMenu: (id: string) => void
   addMenuItem: (input: { name: string; price: number; category: string }) => void
-  requestHelp: (tableId: string) => void
+  requestHelp: (tableId: string, publicDemo?: boolean) => void
   setScenario: (scenario: Scenario) => void
   setLocale: (locale: 'en' | 'hi') => void
   reset: () => void
 }
 
 const copy = <T,>(value: T): T => structuredClone(value)
+let generatedIdSequence = 0
+const generatedId = (prefix: string) => `${prefix}-${Date.now()}-${++generatedIdSequence}`
+const pendingOrderSaves = new Map<string, Promise<unknown>>()
+const persistedOrderIds = new Map<string, string>()
+const persistOrderStatus = (id: string, status: OrderStatus) => {
+  const pending = pendingOrderSaves.get(id)
+  const update = (result?: unknown) => {
+    const serverId = persistedOrderIds.get(id) || (result as { id?: string } | undefined)?.id || id
+    return persist(`/orders/${encodeURIComponent(serverId)}/status`, 'PATCH', { status })
+  }
+  if (pending) void pending.then(update).catch((error: unknown) => console.error('[order status]', error instanceof Error ? error.message : 'request failed'))
+  else persistQuietly(`/orders/${encodeURIComponent(persistedOrderIds.get(id) || id)}/status`, 'PATCH', { status })
+}
 const statusNext: Record<OrderStatus, OrderStatus> = { awaitingPayment: 'awaitingPayment', new: 'preparing', preparing: 'ready', ready: 'served', served: 'served', pickedUp: 'pickedUp', cancelled: 'cancelled' }
 const lineTotal = (item: OrderItem) => item.price * item.qty
 const linePayable = (order: RestaurantOrder, itemIndex: number) => {
@@ -113,12 +127,54 @@ export const useRestaurant = create<RestaurantState>((set, get) => ({
       } : candidate)
       return { tables, orders: [order, ...state.orders] }
     })
+    const state = get()
+    const sourceMenu = options.publicDemo ? menuItems : state.menu
+    const apiItems = items.map((item) => ({ menuItemId: sourceMenu.find((menuItem) => menuItem.name === item.name)?.id, quantity: item.qty, note: item.note, modifiers: item.modifiers }))
+    if (apiItems.every((item) => item.menuItemId)) {
+      const publicDemo = options.publicDemo === true
+      const save = persist(publicDemo ? '/demo/orders' : '/orders', 'POST', { tableId: tableId === 'TAKEAWAY' ? null : tableId, source: options.source ?? 'counter', fulfillment: options.fulfillment ?? (tableId === 'TAKEAWAY' ? 'takeaway' : 'dineIn'), items: apiItems, discountPaise: Math.round((options.discountAmount ?? 0) * 100), requiresPayment: publicDemo && options.status === 'awaitingPayment' }, { refreshWorkspace: !publicDemo })
+        .then(async (result) => {
+          const serverId = (result as { id?: string }).id
+          if (serverId) persistedOrderIds.set(createdId, serverId)
+          if (!publicDemo && options.status === 'awaitingPayment' && serverId) await persist(`/orders/${encodeURIComponent(serverId)}/status`, 'PATCH', { status: 'awaitingPayment' })
+          return result
+        })
+        .catch((error: unknown) => { console.error('[order create]', error instanceof Error ? error.message : 'request failed'); return undefined })
+      pendingOrderSaves.set(createdId, save)
+      void save.then(() => pendingOrderSaves.delete(createdId))
+    }
     return createdId
   },
-  recordDemoPayment: (input) => set((state) => {
+  recordDemoPayment: (input) => {
+    const current = get()
+    const paymentPath = input.publicDemo ? '/demo/payments' : '/payments'
+    const persistOptions = { refreshWorkspace: !input.publicDemo }
+    const eligible = current.orders.filter((order) => input.orderId ? order.id === input.orderId : order.tableId === input.tableId && order.status !== 'cancelled').sort((a, b) => a.createdAt - b.createdAt)
+    if (input.outcome === 'declined' && eligible[0]) {
+      const order = eligible[0]
+      const save = pendingOrderSaves.get(order.id)
+      if (save) void save.then((result) => persist(paymentPath, 'POST', { orderId: persistedOrderIds.get(order.id) || (result as { id?: string } | undefined)?.id || order.id, method: input.method, amount: input.amount, tip: input.tip ?? 0, outcome: 'declined' }, persistOptions)).catch((error: unknown) => console.error('[payment]', error instanceof Error ? error.message : 'request failed'))
+      else persistQuietly(paymentPath, 'POST', { orderId: persistedOrderIds.get(order.id) || order.id, method: input.method, amount: input.amount, tip: input.tip ?? 0, outcome: 'declined' }, persistOptions)
+    }
+    if (input.outcome === 'approved') {
+      let remaining = Math.max(0, input.amount)
+      const allocationsByOrder = input.allocations?.length
+        ? eligible.map((order) => ({ order, amount: input.allocations!.filter((allocation) => allocation.orderId === order.id).reduce((sum, allocation) => sum + allocation.amount, 0) }))
+        : eligible.map((order) => ({ order, amount: Math.min(orderBalance(order), remaining) }))
+      for (const { order, amount } of allocationsByOrder) {
+        const paymentAmount = Math.min(orderBalance(order), amount, remaining)
+        if (paymentAmount <= 0) continue
+        const payment = { orderId: order.id, method: input.method, amount: paymentAmount, tip: order.id === eligible[0]?.id ? input.tip ?? 0 : 0, outcome: 'approved' }
+        const save = pendingOrderSaves.get(order.id)
+        if (save) void save.then((result) => persist(paymentPath, 'POST', { ...payment, orderId: persistedOrderIds.get(order.id) || (result as { id?: string } | undefined)?.id || order.id }, persistOptions)).catch((error: unknown) => console.error('[payment]', error instanceof Error ? error.message : 'request failed'))
+        else persistQuietly(paymentPath, 'POST', { ...payment, orderId: persistedOrderIds.get(order.id) || order.id }, persistOptions)
+        remaining -= paymentAmount
+      }
+    }
+    return set((state) => {
     const eligible = state.orders.filter((order) => input.orderId ? order.id === input.orderId : order.tableId === input.tableId && order.status !== 'cancelled').sort((a, b) => a.createdAt - b.createdAt)
     if (!eligible.length) return state
-    const paymentId = `PAY-${Date.now()}`
+    const paymentId = generatedId('PAY')
     const createdAt = Date.now()
     if (input.outcome === 'declined') {
       const first = eligible[0]
@@ -160,14 +216,21 @@ export const useRestaurant = create<RestaurantState>((set, get) => ({
     const paidAmount = allocations.reduce((sum, allocation) => sum + allocation.amount, 0)
     const tables = state.tables.map((table) => table.id === input.tableId ? { ...table, total: Math.max(0, table.total - paidAmount) } : table)
     return { orders, tables }
-  }),
-  advanceOrder: (id) => set((state) => ({ orders: state.orders.map((order) => order.id === id ? { ...order, status: statusNext[order.status] } : order) })),
-  markPickedUp: (id) => set((state) => ({ orders: state.orders.map((order) => order.id === id ? { ...order, status: 'pickedUp' } : order) })),
-  acknowledge: (id) => set((state) => ({ requests: state.requests.map((request) => request.id === id ? { ...request, status: 'done' as const } : request) })),
+    })
+  },
+  advanceOrder: (id) => {
+    const order = get().orders.find((candidate) => candidate.id === id)
+    if (order) persistOrderStatus(id, statusNext[order.status])
+    set((state) => ({ orders: state.orders.map((candidate) => candidate.id === id ? { ...candidate, status: statusNext[candidate.status] } : candidate) }))
+  },
+  markPickedUp: (id) => { persistOrderStatus(id, 'pickedUp'); set((state) => ({ orders: state.orders.map((order) => order.id === id ? { ...order, status: 'pickedUp' } : order) })) },
+  acknowledge: (id) => { persistQuietly(`/requests/${encodeURIComponent(id)}`, 'PATCH', { status: 'done' }); set((state) => ({ requests: state.requests.map((request) => request.id === id ? { ...request, status: 'done' as const } : request) })) },
   seatTable: (id) => set((state) => {
     const current = state.tables.find((table) => table.id === id)
     if (!current) return state
     const opening = current.status !== 'occupied'
+    persistQuietly(`/tables/${encodeURIComponent(id)}`, 'PATCH', { status: opening ? 'occupied' : 'available', ...(opening ? { guests: Math.max(2, current.guests || 2), server: current.server === '—' ? 'Asha' : current.server } : {}) })
+    if (!opening) state.orders.filter((order) => openOnTable(order, id)).forEach((order) => persistOrderStatus(order.id, 'served'))
     return {
       tables: state.tables.map((table) => table.id === id ? {
         ...table,
@@ -185,11 +248,13 @@ export const useRestaurant = create<RestaurantState>((set, get) => ({
     const due = tableBalance(get().orders, tableId)
     if (due > 0) get().recordDemoPayment({ tableId, amount: due, method, outcome: 'approved' })
     if (tableBalance(get().orders, tableId) <= 0) set((state) => freeTable(state, tableId))
+    if (due > 0) persistQuietly(`/tables/${encodeURIComponent(tableId)}`, 'PATCH', { status: 'available' })
   },
   transferCheck: (fromId, toId) => set((state) => {
     const from = state.tables.find((table) => table.id === fromId)
     const to = state.tables.find((table) => table.id === toId)
     if (!from || !to || fromId === toId || to.status !== 'available' || from.status !== 'occupied') return state
+    persistQuietly('/tables/transfer', 'POST', { fromId, toId })
     return {
       orders: state.orders.map((order) => openOnTable(order, fromId) ? { ...order, tableId: toId } : order),
       requests: state.requests.map((request) => request.tableId === fromId && request.status === 'open' ? { ...request, tableId: toId } : request),
@@ -205,28 +270,34 @@ export const useRestaurant = create<RestaurantState>((set, get) => ({
     const reservation = state.reservations.find((item) => item.id === reservationId)
     const table = state.tables.find((item) => item.id === tableId)
     if (!reservation || reservation.status !== 'booked' || !table || table.status === 'occupied') return state
+    persistQuietly(`/reservations/${encodeURIComponent(reservationId)}`, 'PATCH', { status: 'seated' })
+    persistQuietly(`/tables/${encodeURIComponent(tableId)}`, 'PATCH', { status: 'occupied', guests: reservation.party })
     return {
       reservations: state.reservations.map((item) => item.id === reservationId ? { ...item, status: 'seated' as const, tableId } : item),
       tables: state.tables.map((item) => item.id === tableId ? { ...item, status: 'occupied' as const, guests: reservation.party, server: item.server === '—' ? 'Asha' : item.server, since: Date.now() } : item),
     }
   }),
   setReservationStatus: (reservationId, status) => set((state) => {
+    persistQuietly(`/reservations/${encodeURIComponent(reservationId)}`, 'PATCH', { status })
     const current = state.reservations.find((item) => item.id === reservationId)
     const reservations = state.reservations.map((item) => item.id === reservationId ? { ...item, status } : item)
     if (!current?.tableId || status !== 'left') return { reservations }
     const stillBooked = reservations.some((item) => item.tableId === current.tableId && item.status === 'booked')
     if (stillBooked) return { reservations }
+    persistQuietly(`/tables/${encodeURIComponent(current.tableId)}`, 'PATCH', { status: 'available' })
     return {
       reservations,
       tables: state.tables.map((table) => table.id === current.tableId && table.status === 'reserved' ? { ...table, status: 'available' as const } : table),
     }
   }),
-  addToWaitlist: (name, party) => set((state) => ({
-    waitlist: [{ id: `WL-${Date.now()}`, name: name.trim(), party, quotedMinutes: 20, status: 'waiting' as const, createdAt: Date.now() }, ...state.waitlist],
-  })),
+  addToWaitlist: (name, party) => { persistQuietly('/waitlist', 'POST', { name, party }); set((state) => ({
+    waitlist: [{ id: generatedId('WL'), name: name.trim(), party, quotedMinutes: 20, status: 'waiting' as const, createdAt: Date.now() }, ...state.waitlist],
+  })) },
   setWaitStatus: (id, status, tableId) => set((state) => {
     const entry = state.waitlist.find((item) => item.id === id)
     if (!entry) return state
+    persistQuietly(`/waitlist/${encodeURIComponent(id)}`, 'PATCH', { status })
+    if (status === 'seated' && tableId) persistQuietly(`/tables/${encodeURIComponent(tableId)}`, 'PATCH', { status: 'occupied', guests: entry.party })
     const table = tableId ? state.tables.find((item) => item.id === tableId) : undefined
     const seating = status === 'seated' && table && table.status !== 'occupied'
     return {
@@ -234,18 +305,19 @@ export const useRestaurant = create<RestaurantState>((set, get) => ({
       tables: seating ? state.tables.map((item) => item.id === tableId ? { ...item, status: 'occupied' as const, guests: entry.party, server: item.server === '—' ? 'Asha' : item.server, since: Date.now() } : item) : state.tables,
     }
   }),
-  markNotificationRead: (id) => set((state) => ({ readNotificationIds: state.readNotificationIds.includes(id) ? state.readNotificationIds : [...state.readNotificationIds, id] })),
+  markNotificationRead: (id) => { persistQuietly('/notifications/read', 'POST', { ids: [id] }); set((state) => ({ readNotificationIds: state.readNotificationIds.includes(id) ? state.readNotificationIds : [...state.readNotificationIds, id] })) },
   markAllNotificationsRead: () => {
     const state = get()
     const ids = buildNotifications({ requests: state.requests, orders: state.orders, reservations: state.reservations, waitlist: state.waitlist, readIds: state.readNotificationIds }).map((note) => note.id)
+    if (ids.length) persistQuietly('/notifications/read', 'POST', { ids })
     set({ readNotificationIds: ids })
   },
-  setServicePeriod: (servicePeriod) => set({ servicePeriod }),
-  toggleMenu: (id) => set((state) => ({ menu: state.menu.map((item) => item.id === id ? { ...item, available: !item.available } : item) })),
-  addMenuItem: ({ name, price, category }) => set((state) => ({
-    menu: [...state.menu, { id: `custom-${Date.now()}`, name: name.trim(), category, description: 'Added for this service', price, available: true }],
-  })),
-  requestHelp: (tableId) => set((state) => ({ requests: [{ id: `REQ-${Date.now()}`, tableId, kind: 'Guest assistance', status: 'open' as const, createdAt: Date.now() }, ...state.requests] })),
+  setServicePeriod: (servicePeriod) => { persistQuietly('/settings/service-period', 'PATCH', { servicePeriod }); set({ servicePeriod }) },
+  toggleMenu: (id) => { const item = get().menu.find((candidate) => candidate.id === id); if (item) persistQuietly(`/menu/${encodeURIComponent(id)}/availability`, 'PATCH', { available: !item.available }); set((state) => ({ menu: state.menu.map((candidate) => candidate.id === id ? { ...candidate, available: !candidate.available } : candidate) })) },
+  addMenuItem: ({ name, price, category }) => { persistQuietly('/menu', 'POST', { name, price, category }); set((state) => ({
+    menu: [...state.menu, { id: generatedId('custom'), name: name.trim(), category, description: 'Added for this service', price, available: true }],
+  })) },
+  requestHelp: (tableId, publicDemo = false) => { persistQuietly(publicDemo ? '/demo/requests' : '/requests', 'POST', publicDemo ? { tableId } : { tableId, kind: 'Guest assistance' }, { refreshWorkspace: !publicDemo }); set((state) => ({ requests: [{ id: generatedId('REQ'), tableId, kind: 'Guest assistance', status: 'open' as const, createdAt: Date.now() }, ...state.requests] })) },
   setScenario: (scenario) => {
     flashRefresh(set)
     const base = freshFloor()

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import * as Dialog from '@radix-ui/react-dialog'
 import { DropdownMenu } from 'radix-ui'
@@ -9,6 +9,7 @@ import { Checkbox } from '../components/Checkbox'
 import { Button } from '../components/ui/button'
 import { money } from '../lib/utils'
 import { lineBalance, tableBalance, useRestaurant } from '../store/restaurant-store'
+import { initialTables, menuItems } from '../data/demo'
 import type { PaymentAllocation, PaymentMethod } from '../types'
 
 const guestWifiSsid = 'Morrow House'
@@ -17,9 +18,11 @@ const escapeWifiField = (value: string) => value.replace(/[\\;,:]/g, (character)
 const guestWifiQrValue = `WIFI:T:WPA;S:${escapeWifiField(guestWifiSsid)};P:${escapeWifiField(guestWifiPassword)};;`
 
 export function Guest() {
-  const { menu, orders, tables, addOrder, requestHelp, setLocale, locale, recordDemoPayment } = useRestaurant()
+  const { orders, addOrder, requestHelp, setLocale, locale, recordDemoPayment } = useRestaurant()
   const navigate = useNavigate()
   const { tableId = '' } = useParams()
+  const [menu, setMenu] = useState(menuItems)
+  const tables = initialTables
   const [cart, setCart] = useState<Record<string, number>>({})
   const [feedback, setFeedback] = useState<'order' | 'help' | 'paid' | null>(null)
   const [showCart, setShowCart] = useState(false)
@@ -32,6 +35,20 @@ export function Guest() {
   const [tipPercent, setTipPercent] = useState(0)
   const [paymentError, setPaymentError] = useState(false)
   const [wifi, setWifi] = useState(false)
+  useEffect(() => {
+    let active = true
+    void fetch(`/api/demo/table/${encodeURIComponent(tableId)}`, { credentials: 'same-origin' })
+      .then(async (response) => response.ok ? response.json() : null)
+      .then((result: { orders?: typeof orders; menu?: typeof menu } | null) => {
+        if (!active || !result) return
+        if (result.orders) useRestaurant.setState((state) => ({ orders: [...state.orders.filter((order) => order.tableId !== tableId), ...result.orders!] }))
+        if (result.menu) setMenu(result.menu.map((item) => ({ ...menuItems.find((demoItem) => demoItem.id === item.id), ...item })))
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [tableId])
   const table = tables.find((item) => item.id === tableId)
   const tableOrders = orders.filter((order) => order.tableId === tableId && order.status !== 'cancelled')
   const total = useMemo(() => menu.reduce((sum, item) => sum + (cart[item.id] || 0) * item.price, 0), [cart, menu])
@@ -41,7 +58,7 @@ export function Guest() {
   const update = (id: string, delta: number) => setCart((state) => ({ ...state, [id]: Math.max(0, (state[id] || 0) + delta) }))
   const submit = () => {
     const items = menu.filter((item) => cart[item.id]).map((item) => ({ name: item.name, qty: cart[item.id], price: item.price }))
-    if (items.length) { addOrder(tableId, items, { source: 'qr', fulfillment: 'dineIn' }); setCart({}); setFeedback('order'); setShowCart(false) }
+    if (items.length) { addOrder(tableId, items, { source: 'qr', fulfillment: 'dineIn', publicDemo: true }); setCart({}); setFeedback('order'); setShowCart(false) }
   }
   const selections: PaymentAllocation[] = selectedLines.map((key) => {
     const [orderId, itemIndex] = key.split(':')
@@ -51,7 +68,7 @@ export function Guest() {
   const amount = payMode === 'items' ? selections.reduce((sum, allocation) => sum + allocation.amount, 0) : payMode === 'equal' ? Math.ceil(due / people) : due
   const tip = Math.round(amount * tipPercent / 100)
   const pay = (outcome: 'approved' | 'declined') => {
-    recordDemoPayment({ tableId, amount, tip, method, outcome, allocations: payMode === 'items' ? selections : undefined })
+    recordDemoPayment({ tableId, amount, tip, method, outcome, allocations: payMode === 'items' ? selections : undefined, publicDemo: true })
     if (outcome === 'approved') { setPaymentError(false); setFeedback('paid'); setCheckout(false) }
     else setPaymentError(true)
   }
@@ -69,10 +86,10 @@ export function Guest() {
     <div className="menu-section-head" id="guest-menu"><div><h2>Explore the menu</h2><span>Good things, made fresh</span></div><button type="button" onClick={scrollToMenu}>View all <ArrowRight size={13}/></button></div><div className="guest-menu-list">{menu.filter((item) => item.available && item.id !== 'pasta').map((item) => <div className="guest-menu-item" key={item.id}><div><strong>{item.name}</strong>{item.tag && <span className="menu-tag">{item.tag}</span>}<p>{item.description}</p><b>{money(item.price)}</b></div>{cart[item.id] ? <div className="guest-line-stepper"><button type="button" onClick={() => update(item.id, -1)} aria-label={`Remove one ${item.name}`}><Minus size={14}/></button><b>{cart[item.id]}</b><button type="button" onClick={() => update(item.id, 1)} aria-label={`Add one ${item.name}`}><Plus size={14}/></button></div> : <button className="add-circle" type="button" onClick={() => update(item.id, 1)} aria-label={`Add ${item.name}`}><Plus size={17}/></button>}</div>)}</div>
     <div className="guest-service-cards"><button type="button" onClick={() => setHelp(true)}><span className="service-guest-icon"><CircleHelp size={17}/></span><span><strong>Need a hand?</strong><small>Call your server with one tap</small></span><ArrowRight size={15}/></button><button type="button" onClick={() => setWifi(true)}><span className="service-guest-icon wifi"><Wifi size={17}/></span><span><strong>Stay connected</strong><small>Get the guest Wi-Fi password</small></span><ArrowRight size={15}/></button></div>
     {tableOrders.length > 0 && <section className="guest-bill-card"><div><span className="eyebrow">Your table check</span><strong>{money(due)} <small>remaining</small></strong><p>{tableOrders.length} order{tableOrders.length === 1 ? '' : 's'} · split or pay at the table</p></div><Button className="button-primary" disabled={due <= 0} onClick={() => { setPaymentError(false); setCheckout(true) }}>{due <= 0 ? 'Paid' : 'Review & pay'} <ArrowRight size={16}/></Button></section>}
-    <footer className="guest-footer"><span>Good food. Good company.</span><b>Morrow House</b></footer>
+    <footer className="guest-footer"><span>Good food. Good company. · Powered by smartkitchen</span><b>Morrow House</b></footer>
     {count > 0 && <div className="guest-cart-bar"><button className="cart-count" onClick={() => setShowCart(true)}><ShoppingBag size={17}/><span>{count}</span></button><button className="cart-label" onClick={() => setShowCart(true)}>View your order <small>{count} {count === 1 ? 'item' : 'items'}</small></button><button className="cart-total" onClick={() => setShowCart(true)}>{money(total)} <ArrowRight size={14}/></button></div>}
     {wifi && <Dialog.Root open={wifi} onOpenChange={setWifi}><Dialog.Portal><Dialog.Overlay className="guest-modal-backdrop"/><Dialog.Content className="guest-modal guest-wifi-modal"><span className="service-guest-icon wifi"><Wifi size={20}/></span><Dialog.Title className="guest-dialog-title">Guest Wi-Fi</Dialog.Title><Dialog.Description className="guest-dialog-description">Network <strong>{guestWifiSsid}</strong>. Password <strong>{guestWifiPassword}</strong>.</Dialog.Description><div className="guest-wifi-qr"><QRCodeSVG value={guestWifiQrValue} size={192} level="M" marginSize={4} bgColor="#FFFFFF" fgColor="#242329" title="QR code to connect to Morrow House Wi-Fi" role="img" aria-label="Scan to connect to the Morrow House Wi-Fi network"/><span>Scan with your camera to connect</span></div><Button className="button-primary" onClick={() => { navigator.clipboard?.writeText(guestWifiPassword).catch(() => undefined); setWifi(false) }}>Copy password</Button><Dialog.Close className="guest-dialog-close">Close</Dialog.Close></Dialog.Content></Dialog.Portal></Dialog.Root>}
-    {help && <Dialog.Root open={help} onOpenChange={setHelp}><Dialog.Portal><Dialog.Overlay className="guest-modal-backdrop"/><Dialog.Content className="guest-modal"><span className="service-guest-icon"><CircleHelp size={20}/></span><Dialog.Title className="guest-dialog-title">Would you like a hand?</Dialog.Title><Dialog.Description className="guest-dialog-description">Your server will be notified and come by shortly.</Dialog.Description><Button className="button-primary" onClick={() => { requestHelp(tableId); setHelp(false); setFeedback('help') }}>Request assistance</Button><Dialog.Close className="guest-dialog-close">Maybe later</Dialog.Close></Dialog.Content></Dialog.Portal></Dialog.Root>}
+    {help && <Dialog.Root open={help} onOpenChange={setHelp}><Dialog.Portal><Dialog.Overlay className="guest-modal-backdrop"/><Dialog.Content className="guest-modal"><span className="service-guest-icon"><CircleHelp size={20}/></span><Dialog.Title className="guest-dialog-title">Would you like a hand?</Dialog.Title><Dialog.Description className="guest-dialog-description">Your server will be notified and come by shortly.</Dialog.Description><Button className="button-primary" onClick={() => { requestHelp(tableId, true); setHelp(false); setFeedback('help') }}>Request assistance</Button><Dialog.Close className="guest-dialog-close">Maybe later</Dialog.Close></Dialog.Content></Dialog.Portal></Dialog.Root>}
     {showCart && <Dialog.Root open={showCart} onOpenChange={setShowCart}><Dialog.Portal><Dialog.Overlay className="guest-modal-backdrop"/><Dialog.Content className="guest-modal cart-modal"><div className="cart-modal-head"><div><span className="eyebrow">TABLE {tableId.slice(1)}</span><Dialog.Title className="guest-dialog-title">Your order</Dialog.Title></div><Dialog.Close className="cart-close-button">×</Dialog.Close></div><Dialog.Description className="guest-dialog-description sr-only">Review items before sending them to the kitchen.</Dialog.Description>{menu.filter((item) => cart[item.id]).map((item) => <div className="cart-line" key={item.id}><div><strong>{item.name}</strong><small>{money(item.price)} each</small></div><div className="stepper"><button onClick={() => update(item.id, -1)} aria-label={`Remove one ${item.name}`}><Minus size={13}/></button><b>{cart[item.id]}</b><button onClick={() => update(item.id, 1)} aria-label={`Add one ${item.name}`}><Plus size={13}/></button></div></div>)}<div className="cart-subtotal"><span>Subtotal</span><b>{money(total)}</b></div><Button className="button-primary guest-submit" onClick={submit}>Send to kitchen <ArrowRight size={15}/></Button><small className="cart-disclaimer">Payment happens at your table when you’re ready.</small></Dialog.Content></Dialog.Portal></Dialog.Root>}
     {checkout && <Dialog.Root open={checkout} onOpenChange={setCheckout}><Dialog.Portal><Dialog.Overlay className="guest-modal-backdrop"/><Dialog.Content className="guest-modal guest-checkout-modal"><div className="cart-modal-head"><div><span className="eyebrow">TABLE {tableId.slice(1)} · DEMO PAYMENT</span><Dialog.Title className="guest-dialog-title">Settle your check</Dialog.Title></div><Dialog.Close className="cart-close-button">×</Dialog.Close></div><Dialog.Description className="guest-dialog-description">Choose how you would like to split the remaining {money(due)}.</Dialog.Description><div className="guest-split-options">{(['full', 'equal', 'items'] as const).map((mode) => <button className={payMode === mode ? 'selected' : ''} key={mode} onClick={() => setPayMode(mode)}>{mode === 'full' ? 'Pay full bill' : mode === 'equal' ? 'Split equally' : 'Choose items'}</button>)}</div>{payMode === 'equal' && <div className="guest-people-control"><span>People sharing</span><div><button onClick={() => setPeople(Math.max(2, people - 1))} aria-label="Fewer people"><Minus size={15}/></button><b>{people}</b><button onClick={() => setPeople(Math.min(6, people + 1))} aria-label="More people"><Plus size={15}/></button></div></div>}{payMode === 'items' && <div className="guest-select-lines">{tableOrders.flatMap((order) => order.items.map((item, index) => ({ order, item, index }))).filter(({ order, index }) => lineBalance(order, index) > 0).map(({ order, item, index }) => { const key = `${order.id}:${index}`; return <label key={key}><Checkbox checked={selectedLines.includes(key)} onChange={(event) => setSelectedLines((current) => event.target.checked ? [...current, key] : current.filter((value) => value !== key))}/><span>{item.qty} × {item.name}</span><b>{money(lineBalance(order, index))}</b></label>})}</div>}<div className="guest-tip-row"><span>Add a tip</span>{[0, 5, 10].map((percent) => <button key={percent} className={tipPercent === percent ? 'selected' : ''} onClick={() => setTipPercent(percent)}>{percent === 0 ? 'No tip' : `${percent}%`}</button>)}</div><div className="guest-pay-total"><span>{payMode === 'equal' ? `Your share · ${people} ways` : 'Amount due'}</span><strong>{money(amount + tip)}</strong></div><div className="guest-methods"><button className={method === 'upi' ? 'selected' : ''} onClick={() => setMethod('upi')}><QrCode size={17}/> UPI</button><button className={method === 'card' ? 'selected' : ''} onClick={() => setMethod('card')}><CreditCard size={17}/> Card</button><button className={method === 'cash' ? 'selected' : ''} onClick={() => setMethod('cash')}><ShoppingBag size={17}/> Cash</button></div><div className="guest-demo-note">Demo only · No real payment is collected.</div>{paymentError && <p className="guest-payment-error" role="alert">Payment declined. Your check is unchanged. Please retry.</p>}<Button className="button-primary guest-submit" disabled={amount <= 0} onClick={() => pay('approved')}>{method === 'cash' ? 'Simulate cash settlement' : 'Simulate payment'} · {money(amount + tip)}</Button><button className="guest-decline-demo" onClick={() => pay('declined')}>Simulate decline</button></Dialog.Content></Dialog.Portal></Dialog.Root>}
   </div>

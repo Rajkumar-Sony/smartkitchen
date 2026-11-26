@@ -1,14 +1,16 @@
 import { useState } from 'react'
-import { ArrowLeft, Check, ChefHat, Clock3, Flame, Maximize2, Pause, Play, RotateCcw } from 'lucide-react'
+import { ArrowLeft, Check, ChefHat, Clock3, Flame, Maximize2, Pause, Play } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { Link } from 'react-router'
 import { elapsed } from '../lib/utils'
 import { useRestaurant } from '../store/restaurant-store'
+import { useAuth } from '../auth/AuthProvider'
 
 const periodLabel = { lunch: 'Lunch service', dinner: 'Dinner service', late: 'Late service' }
 
 export function Kitchen() {
-  const { orders, advanceOrder, reset, servicePeriod } = useRestaurant()
+  const { orders, advanceOrder, servicePeriod } = useRestaurant()
+  const { session } = useAuth()
   const [full, setFull] = useState(Boolean(document.fullscreenElement))
   const lanes = [
     { status: 'awaitingPayment', title: 'Held for payment', hint: 'Kiosk tickets waiting on a demo payment', icon: <Pause size={17} /> },
@@ -18,9 +20,6 @@ export function Kitchen() {
   ]
   const visible = orders.filter((order) => ['new', 'preparing', 'ready'].includes(order.status))
   const avg = Math.round(visible.reduce((sum, order) => sum + (Date.now() - order.createdAt) / 60000, 0) / (visible.length || 1))
-  const resetDemo = () => {
-    if (window.confirm('Reset the restaurant demo to its starting state?')) reset()
-  }
   const toggleFullscreen = () => {
     const next = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
     Promise.resolve(next).then(() => setFull(Boolean(document.fullscreenElement))).catch(() => undefined)
@@ -29,11 +28,10 @@ export function Kitchen() {
   return (
     <main className="kitchen-page">
       <header className="kitchen-header">
-        <div className="kitchen-brand"><div className="kitchen-mark"><ChefHat size={19} /></div><div><strong>Kitchen</strong><small>Morrow House · {periodLabel[servicePeriod].replace(' service', '')} · Live</small></div></div>
+        <div className="kitchen-brand"><div className="kitchen-mark"><ChefHat size={19} /></div><div><strong>Kitchen</strong><small>{session?.restaurant.name || 'Restaurant'} · {periodLabel[servicePeriod].replace(' service', '')} · Live</small></div></div>
         <div className="kitchen-stats"><span><b>{visible.length}</b> open</span><i /><span><b>{avg}m</b> average</span><i /><span className="kitchen-status"><i /> Stations online</span></div>
         <div className="kitchen-header-right">
           <span className="kitchen-clock">{new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
-          <Button variant="outline" onClick={resetDemo}><RotateCcw size={14} /> Reset demo</Button>
           <Button asChild variant="outline" className="kitchen-back"><Link to="/" aria-label="Back to manager"><ArrowLeft size={18}/> Manager</Link></Button>
           <button className="kitchen-icon-button" type="button" aria-label={full ? 'Exit fullscreen' : 'Fullscreen'} onClick={toggleFullscreen}><Maximize2 size={17} /></button>
         </div>
@@ -65,7 +63,7 @@ export function Kitchen() {
           )
         })}
       </div>
-      <footer className="kitchen-footer"><span><i /> Syncing with floor · Last update just now</span><span>Kitchen display</span></footer>
+      <footer className="kitchen-footer"><span><i /> Syncing with floor · Last update just now</span><span>smartkitchen · Kitchen display</span></footer>
     </main>
   )
 }

@@ -22,6 +22,7 @@ import './premium.css'
 import './operations.css'
 import './floor-furniture.css'
 import './system.css'
+import './auth.css'
 import App from './App.tsx'
 
 createRoot(document.getElementById('root')!).render(

@@ -97,7 +97,7 @@
 .check-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .check-actions button { flex: 1; min-width: 120px; }
 .ops-overlay { position: fixed; inset: 0; background: rgb(20 24 22 / 35%); animation: ops-fade 140ms ease; }
-.ops-dialog { position: fixed; top: 50%; left: 50%; translate: -50% -50%; width: min(420px, calc(100vw - 32px)); background: #fff; border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 12px; animation: ops-rise 180ms ease; z-index: 40; }
+.ops-dialog { position: fixed; top: 50%; left: 50%; translate: -50% -50%; width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; background: #fff; border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 12px; animation: ops-rise 180ms ease; z-index: 40; }
 .ops-dialog-close { position: absolute; top: 12px; right: 12px; border: 0; background: transparent; }
 .ops-choice-list, .pay-method, .split-items { display: flex; flex-direction: column; gap: 6px; }
 .ops-choice-list button, .pay-method { }

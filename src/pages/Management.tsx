@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { ArrowDownRight, ArrowUpRight, Check, Download, Lightbulb, TrendingUp } from 'lucide-react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Check, Download, Lightbulb } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { toast } from 'sonner'
 import { Button } from '../components/ui/button'
@@ -7,16 +7,9 @@ import { CustomSelect } from '../components/CustomSelect'
 import { PageTitle, SectionHeading } from '../components/Primitives'
 import { useRestaurant } from '../store/restaurant-store'
 import { money } from '../lib/utils'
+import { useAuth } from '../auth/AuthProvider'
+import { persist } from '../api/persist'
 
-const revenueData = [
-  { day: 'Mon', amount: 17800 },
-  { day: 'Tue', amount: 22100 },
-  { day: 'Wed', amount: 19400 },
-  { day: 'Thu', amount: 26300 },
-  { day: 'Fri', amount: 31800 },
-  { day: 'Sat', amount: 38600 },
-  { day: 'Sun', amount: 30200 },
-]
 const menuTabs = ['All items', 'Small plates', 'Mains', 'Desserts', 'Drinks']
 const settingsTabs = ['General', 'Service preferences', 'Team & permissions', 'Notifications', 'Demo controls'] as const
 const periods = [
@@ -80,34 +73,55 @@ export function Menu() {
 }
 
 export function Insights() {
+  const { orders } = useRestaurant()
+  const { session } = useAuth()
+  const { revenueData, weeklyTotal, servedCount, averageCheck, favorites } = useMemo(() => {
+    const start = new Date()
+    start.setDate(start.getDate() - 6)
+    start.setHours(0, 0, 0, 0)
+    const days = Array.from({ length: 7 }, (_, index) => { const date = new Date(start); date.setDate(start.getDate() + index); return date })
+    const weekOrders = orders.filter((order) => order.createdAt >= start.getTime())
+    const points = days.map((date) => {
+      const startTime = date.getTime()
+      const endTime = startTime + 24 * 60 * 60 * 1000
+      const amount = weekOrders.filter((order) => order.createdAt >= startTime && order.createdAt < endTime).flatMap((order) => order.payments).filter((payment) => payment.outcome === 'approved').reduce((sum, payment) => sum + payment.amount, 0)
+      return { day: date.toLocaleDateString('en-IN', { weekday: 'short' }), amount }
+    })
+    const total = points.reduce((sum, point) => sum + point.amount, 0)
+    const completed = weekOrders.filter((order) => order.paymentStatus === 'paid').length
+    const itemCounts = new Map<string, number>()
+    for (const order of weekOrders) for (const item of order.items) itemCounts.set(item.name, (itemCounts.get(item.name) || 0) + item.qty)
+    const topItems = [...itemCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)
+    return { revenueData: points, weeklyTotal: total, servedCount: completed, averageCheck: completed ? total / completed : 0, favorites: topItems }
+  }, [orders])
   const exportWeek = () => {
     const csv = ['day,amount', ...revenueData.map((row) => `${row.day},${row.amount}`)].join('\n')
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = 'morrow-house-week.csv'
+    link.download = `${session?.restaurant.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'smartkitchen'}-week.csv`
     link.click()
     URL.revokeObjectURL(url)
   }
   return (
     <div className="page-content">
-      <PageTitle eyebrow="Business performance" title="This week’s service" description="Sales, order volume and guest feedback for the sample week." action={<><span className="sample-week">Sample week</span><Button variant="outline" onClick={exportWeek}><Download size={15} /> Export</Button></>} />
+      <PageTitle eyebrow="Business performance" title="This week’s service" description="Paid sales and completed checks from the last seven days." action={<><span className="sample-week">Last 7 days</span><Button variant="outline" onClick={exportWeek}><Download size={15} /> Export</Button></>} />
       <div className="metrics-grid insights-metrics">
-        <div className="metric-card"><div className="metric-top"><span>Gross sales</span><TrendingUp size={16} /></div><strong className="metric-value">₹1,86,200</strong><div className="metric-foot"><span className="trend-up"><ArrowUpRight size={14} /> 8.4%</span><span>vs previous week</span></div></div>
-        <div className="metric-card"><div className="metric-top"><span>Orders served</span><span className="metric-icon blue">◷</span></div><strong className="metric-value">428</strong><div className="metric-foot"><span className="trend-up"><ArrowUpRight size={14} /> 5.2%</span><span>vs previous week</span></div></div>
-        <div className="metric-card"><div className="metric-top"><span>Average check</span><span className="metric-icon lavender">₹</span></div><strong className="metric-value">₹435</strong><div className="metric-foot"><span className="trend-down"><ArrowDownRight size={14} /> 1.3%</span><span>vs previous week</span></div></div>
-        <div className="metric-card"><div className="metric-top"><span>Guest rating</span><span className="metric-icon sand">☆</span></div><strong className="metric-value">4.8 <small>/ 5</small></strong><div className="metric-foot"><span className="trend-up">↑ 0.2</span><span>from 186 reviews</span></div></div>
+        <div className="metric-card"><div className="metric-top"><span>Paid sales</span><span className="metric-icon blue">₹</span></div><strong className="metric-value">{money(weeklyTotal)}</strong><div className="metric-foot"><span>Last seven days</span></div></div>
+        <div className="metric-card"><div className="metric-top"><span>Checks paid</span><span className="metric-icon blue">◷</span></div><strong className="metric-value">{servedCount}</strong><div className="metric-foot"><span>Completed payments</span></div></div>
+        <div className="metric-card"><div className="metric-top"><span>Average paid check</span><span className="metric-icon lavender">₹</span></div><strong className="metric-value">{money(averageCheck)}</strong><div className="metric-foot"><span>Paid sales ÷ checks paid</span></div></div>
+        <div className="metric-card"><div className="metric-top"><span>Guest feedback</span><span className="metric-icon sand">☆</span></div><strong className="metric-value">Not collected</strong><div className="metric-foot"><span>Feedback is not enabled</span></div></div>
       </div>
       <div className="insights-grid">
         <section className="panel chart-panel"><div className="panel-inner">
-          <SectionHeading title="Sales over time" meta="Sample data · daily" />
-          <div className="chart-total"><strong>₹1,86,200</strong><span className="trend-up"><ArrowUpRight size={14} /> 8.4%</span><small>Gross sales this week</small></div>
+          <SectionHeading title="Sales over time" meta="Paid transactions · daily" />
+          <div className="chart-total"><strong>{money(weeklyTotal)}</strong><small>Paid sales in the last seven days</small></div>
           <div className="chart-area"><ResponsiveContainer width="100%" height="100%"><BarChart data={revenueData} margin={{ top: 10, right: 5, left: -20, bottom: 0 }}><CartesianGrid vertical={false} stroke="#e2e4e8" /><XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: '#697078', fontSize: 12 }} dy={9} /><YAxis axisLine={false} tickLine={false} tick={{ fill: '#697078', fontSize: 11 }} tickFormatter={(value) => `₹${Number(value) / 1000}k`} /><Tooltip formatter={(value) => money(Number(value))} /><Bar dataKey="amount" fill="#9B314C" radius={[5, 5, 0, 0]} maxBarSize={38} /></BarChart></ResponsiveContainer></div>
         </div></section>
         <section className="panel insights-side"><div className="panel-inner">
-          <SectionHeading title="Guest favorites" meta="Most ordered this week" />
-          <div className="favorite-list">{[['Truffle mushroom pasta', '126 orders', 'pasta'], ['Charred paneer', '98 orders', 'paneer'], ['House salad', '74 orders', 'salad']].map(([label, orders, id], index) => <div className="favorite-row" key={label}><span className={`food-thumb thumb-${id}`}>{index + 1}</span><div><strong>{label}</strong><small>{orders}</small></div></div>)}</div>
-          <div className="insight-tip"><Lightbulb size={16} /><div><strong>Peak service hour</strong><p>The busiest hour in this sample is 7 PM.</p></div></div>
+          <SectionHeading title="Guest favorites" meta="Items ordered in the last seven days" />
+          <div className="favorite-list">{favorites.map(([label, count], index) => <div className="favorite-row" key={label}><span className={`food-thumb thumb-${label.toLowerCase().includes('paneer') ? 'paneer' : label.toLowerCase().includes('salad') ? 'salad' : 'pasta'}`}>{index + 1}</span><div><strong>{label}</strong><small>{count} items</small></div></div>)}{favorites.length === 0 && <p className="muted-small">No orders yet in this period.</p>}</div>
+          <div className="insight-tip"><Lightbulb size={16} /><div><strong>Sales reflect payments</strong><p>Only approved payments are included in these figures.</p></div></div>
         </div></section>
       </div>
     </div>
@@ -115,26 +129,59 @@ export function Insights() {
 }
 
 export function Settings() {
-  const { scenario, setScenario, reset, servicePeriod, setServicePeriod, markAllNotificationsRead } = useRestaurant()
+  const { session, refresh } = useAuth()
+  const { scenario, setScenario, servicePeriod, setServicePeriod, markAllNotificationsRead } = useRestaurant()
   const [section, setSection] = useState<(typeof settingsTabs)[number]>('General')
-  const [restaurant, setRestaurant] = useState('Morrow House')
-  const [location, setLocation] = useState('Indiranagar, Bengaluru')
+  const [restaurant, setRestaurant] = useState(session?.restaurant.name || '')
+  const [location, setLocation] = useState([session?.restaurant.address, session?.restaurant.city].filter(Boolean).join(', '))
+  const [team, setTeam] = useState<Array<{ id: string; role: string; display_name: string; is_active: boolean }>>([])
+  const [inviteEmail, setInviteEmail] = useState('')
+  const [inviteRole, setInviteRole] = useState('server')
+  const [inviteUrl, setInviteUrl] = useState('')
+  const [saving, setSaving] = useState(false)
   const options = ['standard', 'quiet', 'busy', 'error'] as const
+  const visibleSettingsTabs = settingsTabs.filter((item) => item !== 'Demo controls' || session?.restaurant.is_demo)
+  useEffect(() => {
+    setRestaurant(session?.restaurant.name || '')
+    setLocation([session?.restaurant.address, session?.restaurant.city].filter(Boolean).join(', '))
+  }, [session?.restaurant])
+  useEffect(() => {
+    if (section !== 'Team & permissions') return
+    let active = true
+    void fetch('/api/staff/team', { credentials: 'same-origin' }).then((response) => response.json()).then((data: { team?: typeof team }) => { if (active) setTeam(data.team || []) }).catch(() => { if (active) setTeam([]) })
+    return () => { active = false }
+  }, [section])
+  const saveRestaurant = async () => {
+    const [address = '', ...cityParts] = location.split(',')
+    setSaving(true)
+    try { await persist('/settings/restaurant', 'PATCH', { name: restaurant, address: address.trim(), city: cityParts.join(',').trim() }); await refresh(); toast.success('Restaurant details saved') }
+    catch (failure) { toast.error(failure instanceof Error ? failure.message : 'Restaurant details could not be saved') }
+    finally { setSaving(false) }
+  }
+  const inviteStaff = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    try {
+      const result = await persist('/staff/invites', 'POST', { email: inviteEmail, role: inviteRole }) as { inviteUrl: string }
+      setInviteUrl(result.inviteUrl)
+      setInviteEmail('')
+      toast.success('Single-use invitation created')
+    } catch (failure) { toast.error(failure instanceof Error ? failure.message : 'Invitation could not be created') }
+  }
   return (
     <div className="page-content">
       <PageTitle eyebrow="Preferences" title="Settings" description="Manage your restaurant setup and demo experience." />
       <div className="settings-layout">
         <aside className="settings-nav" role="group" aria-label="Settings sections">
-          {settingsTabs.map((item) => <button type="button" aria-pressed={section === item} className={section === item ? 'selected' : ''} key={item} onClick={() => setSection(item)}>{item}</button>)}
+          {visibleSettingsTabs.map((item) => <button type="button" aria-pressed={section === item} className={section === item ? 'selected' : ''} key={item} onClick={() => setSection(item)}>{item}</button>)}
         </aside>
         <div className="settings-main">
           {section === 'General' && (
             <section className="panel settings-card"><div className="panel-inner">
               <h2>Restaurant details</h2>
-              <p>These details stay on this device.</p>
+              <p>Your restaurant details are stored in your private workspace.</p>
               <div className="setting-field"><label htmlFor="restaurant-name">Restaurant name</label><input id="restaurant-name" value={restaurant} onChange={(event) => setRestaurant(event.target.value)} /></div>
               <div className="setting-field"><label htmlFor="restaurant-location">Location</label><input id="restaurant-location" value={location} onChange={(event) => setLocation(event.target.value)} /></div>
-              <Button className="button-primary" onClick={() => toast.success('Restaurant details saved on this device')}>Save changes</Button>
+              <Button className="button-primary" disabled={saving} onClick={() => void saveRestaurant()}>{saving ? 'Saving…' : 'Save changes'}</Button>
             </div></section>
           )}
           {section === 'Service preferences' && (
@@ -147,8 +194,14 @@ export function Settings() {
           {section === 'Team & permissions' && (
             <section className="panel settings-card"><div className="panel-inner">
               <h2>Service team</h2>
-              <p>The people assigned to tables in this demo.</p>
-              <ul className="team-list">{['Asha · Floor', 'Marco · Floor', 'Sam · Floor'].map((person) => <li key={person}>{person}</li>)}</ul>
+              <p>Invite teammates with a single-use link that expires in seven days.</p>
+              <ul className="team-list">{team.map((member) => <li key={member.id}>{member.display_name} · {member.role}{!member.is_active ? ' · inactive' : ''}</li>)}</ul>
+              <form className="team-invite-form" onSubmit={(event) => void inviteStaff(event)}>
+                <label>Team email<input type="email" required maxLength={254} value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="teammate@restaurant.com" /></label>
+                <label>Role<CustomSelect className="management-custom-select" value={inviteRole} onValueChange={setInviteRole} options={['manager','server','kitchen'].map((role) => ({ value: role, label: role[0].toUpperCase() + role.slice(1) }))} ariaLabel="Invitation role" /></label>
+                <Button className="button-primary" type="submit">Create invite link</Button>
+              </form>
+              {inviteUrl && <div className="invite-link-box"><input aria-label="Staff invitation link" readOnly value={inviteUrl} /><Button variant="outline" onClick={() => { void navigator.clipboard?.writeText(inviteUrl); toast.success('Invitation link copied') }}>Copy link</Button></div>}
             </div></section>
           )}
           {section === 'Notifications' && (
@@ -158,12 +211,12 @@ export function Settings() {
               <Button variant="outline" onClick={() => { markAllNotificationsRead(); toast.success('Notifications marked read') }}>Mark all read</Button>
             </div></section>
           )}
-          {section === 'Demo controls' && (
+          {section === 'Demo controls' && session?.restaurant.is_demo && (
             <section className="panel settings-card"><div className="panel-inner">
               <h2>Demo scenarios</h2>
               <p>Switch the sample data to explore different service conditions.</p>
               <div className="scenario-options">{options.map((item) => <button type="button" className={scenario === item ? 'scenario-option selected' : 'scenario-option'} key={item} onClick={() => setScenario(item)}><span className={`scenario-dot ${item}`} /><span><strong>{item === 'standard' ? 'Standard service' : item === 'quiet' ? 'Quiet evening' : item === 'busy' ? 'Busy service' : 'Error state'}</strong><small>{item === 'standard' ? 'The default dinner shift sample' : item === 'quiet' ? 'A low-volume shift with more open tables' : item === 'busy' ? 'A high-volume service snapshot' : 'Show a simulated connection issue'}</small></span>{scenario === item && <Check size={16} />}</button>)}</div>
-              <Button variant="outline" onClick={reset}>Reset demo to default</Button>
+              <Button variant="outline" onClick={() => setScenario('standard')}>Return to standard demo view</Button>
             </div></section>
           )}
         </div>
