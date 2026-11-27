@@ -123,6 +123,16 @@
 .team-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; }
 .sample-week { align-self: center; color: var(--muted); font-size: 13px; }
 .order-table-link { align-self: center; font-size: 12px; font-weight: 700; }
+/* Reserve a full touch target for the table link and stack tickets before columns get cramped. */
+.orders-panel .order-card { grid-template-columns: minmax(170px, 1.1fr) minmax(170px, 1.35fr) 90px 105px minmax(var(--touch-min), max-content); }
+@media (max-width: 850px) {
+  .orders-panel .order-card { grid-template-columns: minmax(0, 1fr) auto; }
+  .orders-panel .order-card-leading { grid-column: 1 / -1; grid-row: 1; min-width: 0; }
+  .orders-panel .order-card-items { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+  .orders-panel .order-card-total { grid-column: 1; grid-row: 3; min-width: 0; }
+  .orders-panel .order-card > button:not(.floor-more) { grid-column: 2; grid-row: 3; width: auto; min-width: 0; }
+  .orders-panel .order-card > .order-table-link { grid-column: 1 / -1; grid-row: 4; justify-self: start; }
+}
 .guest-line-stepper { display: inline-flex; align-items: center; gap: 8px; }
 .guest-line-stepper button { width: 32px; height: 32px; border-radius: 999px; border: 1px solid var(--line); background: #fff; display: grid; place-items: center; }
 .guest-missing { padding: 48px 20px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }

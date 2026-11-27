@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Check, Download, Lightbulb } from 'lucide-react'
+import * as Dialog from '@radix-ui/react-dialog'
+import { CakeSlice, Check, ChefHat, Coffee, Download, ImagePlus, LayoutGrid, Lightbulb, List, Soup, X } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { toast } from 'sonner'
 import { Button } from '../components/ui/button'
@@ -22,50 +23,88 @@ export function Menu() {
   const { menu, toggleMenu, addMenuItem } = useRestaurant()
   const [category, setCategory] = useState('All items')
   const [adding, setAdding] = useState(false)
+  const [view, setView] = useState<'list' | 'grid'>('list')
   const [name, setName] = useState('')
-  const [price, setPrice] = useState('240')
+  const [description, setDescription] = useState('')
+  const [price, setPrice] = useState('')
   const [group, setGroup] = useState('Mains')
+  const [portion, setPortion] = useState('')
+  const [spiceLevel, setSpiceLevel] = useState('')
+  const [dietaryTags, setDietaryTags] = useState('')
+  const [allergens, setAllergens] = useState('')
+  const [modifierOptions, setModifierOptions] = useState('')
+  const [photo, setPhoto] = useState<File | null>(null)
+  const [photoPreview, setPhotoPreview] = useState('')
+  const [savingItem, setSavingItem] = useState(false)
   const visible = menu.filter((item) => category === 'All items' || item.category === category)
+  useEffect(() => {
+    if (!photoPreview.startsWith('blob:')) return
+    return () => URL.revokeObjectURL(photoPreview)
+  }, [photoPreview])
   return (
     <div className="page-content">
-      <PageTitle eyebrow="Menu management" title="Menu management" description="Update items and availability for today’s service." action={<Button className="button-primary" onClick={() => setAdding((value) => !value)}>{adding ? 'Close' : 'Add menu item'}</Button>} />
+      <PageTitle eyebrow="Menu management" title="Menu management" description="Update items and availability for today’s service." action={<Button className="button-primary" onClick={() => setAdding(true)}>Add menu item</Button>} />
       <div className="menu-summary">
         <div><span>Menu items</span><strong>{menu.length}</strong></div>
         <div><span>Available now</span><strong>{menu.filter((item) => item.available).length}</strong></div>
         <div><span>Unavailable</span><strong>{menu.filter((item) => !item.available).length}</strong></div>
         <div className="sync-state"><span><Check size={14} /> Synced to guest menu</span><small>Updated just now</small></div>
       </div>
-      {adding && (
-        <form className="menu-add-form" onSubmit={(event) => {
+      <Dialog.Root open={adding} onOpenChange={setAdding}><Dialog.Portal><Dialog.Overlay className="menu-dialog-overlay" /><Dialog.Content className="menu-dialog-content" aria-describedby="menu-dialog-description">
+        <div className="menu-dialog-heading"><div><Dialog.Title>Add menu item</Dialog.Title><Dialog.Description id="menu-dialog-description">Add the details guests need to choose this dish.</Dialog.Description></div><Dialog.Close asChild><button type="button" className="menu-dialog-close" aria-label="Close add menu item"><X size={18}/></button></Dialog.Close></div>
+        <form className="menu-add-form" onSubmit={async (event) => {
           event.preventDefault()
           const amount = Number(price)
-          if (!name.trim() || amount <= 0) return
-          addMenuItem({ name, price: amount, category: group })
-          toast.success(`${name.trim()} added to the menu`)
-          setName('')
-          setAdding(false)
+          if (!name.trim() || !description.trim() || amount <= 0 || !photo || savingItem) return
+          setSavingItem(true)
+          const form = new FormData()
+          form.set('name', name.trim()); form.set('description', description.trim()); form.set('price', String(amount)); form.set('category', group)
+          form.set('portion', portion.trim()); form.set('spiceLevel', spiceLevel); form.set('dietaryTags', dietaryTags); form.set('allergens', allergens); form.set('modifierOptions', modifierOptions); form.set('photo', photo)
+          try {
+            const response = await fetch('/api/menu', { method: 'POST', credentials: 'same-origin', body: form })
+            const result = await response.json().catch(() => ({})) as { message?: string; id?: string }
+            if (!response.ok) throw new Error(result.message || 'The menu item could not be saved.')
+            const photoUrl = photoPreview
+            addMenuItem({ id: result.id, name: name.trim(), description: description.trim(), price: amount, category: group, portion: portion.trim(), spiceLevel: spiceLevel ? spiceLevel as 'Mild' | 'Medium' | 'Hot' : undefined, dietaryTags: dietaryTags.split(',').map((value) => value.trim()).filter(Boolean), allergens: allergens.split(',').map((value) => value.trim()).filter(Boolean), modifierOptions: modifierOptions.split(',').map((value) => value.trim()).filter(Boolean), photoUrl })
+            window.dispatchEvent(new Event('smartkitchen:workspace-refresh'))
+            toast.success(`${name.trim()} added to the menu`)
+            setName(''); setDescription(''); setPrice(''); setPortion(''); setSpiceLevel(''); setDietaryTags(''); setAllergens(''); setModifierOptions(''); setPhoto(null); setPhotoPreview('')
+            setAdding(false)
+          } catch (failure) { toast.error(failure instanceof Error ? failure.message : 'The menu item could not be saved.') }
+          finally { setSavingItem(false) }
         }}>
-          <label>Name<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
-          <label>Price<input type="number" min={1} value={price} onChange={(event) => setPrice(event.target.value)} required /></label>
-          <label>Category<CustomSelect className="management-custom-select" value={group} onValueChange={setGroup} options={['Small plates', 'Mains', 'Desserts', 'Drinks'].map((item) => ({ value: item, label: item }))} ariaLabel="Category" /></label>
-          <Button className="button-primary" type="submit">Save item</Button>
+          <div className="menu-photo-upload">
+            {photoPreview ? <><img src={photoPreview} alt="Menu item preview" /><button type="button" aria-label="Remove photo" onClick={() => { setPhoto(null); setPhotoPreview('') }}><X size={16}/></button></> : <label className="menu-photo-pick"><ImagePlus size={22}/><strong>Add a dish photo</strong><span>JPG, PNG or WebP · up to 4 MB</span><input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" required onChange={(event) => { const file = event.target.files?.[0]; if (!file) return; if (file.size > 4 * 1024 * 1024) { toast.error('Choose a photo under 4 MB'); event.target.value = ''; return } setPhoto(file); setPhotoPreview(URL.createObjectURL(file)) }} /></label>}
+          </div>
+          <div className="menu-form-fields">
+            <label>Item name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={120} placeholder="e.g. Truffle mushroom pasta" required /></label>
+            <label>Price (₹)<input type="number" inputMode="decimal" min="1" step="0.01" value={price} onChange={(event) => setPrice(event.target.value)} placeholder="0.00" required /></label>
+            <label>Category<CustomSelect className="management-custom-select" value={group} onValueChange={setGroup} options={['Small plates', 'Mains', 'Desserts', 'Drinks'].map((item) => ({ value: item, label: item }))} ariaLabel="Category" /></label>
+            <label className="menu-form-wide">Guest description<textarea value={description} onChange={(event) => setDescription(event.target.value)} maxLength={500} rows={3} placeholder="Describe ingredients, flavor, or preparation" required /></label>
+            <label>Serving size<input value={portion} onChange={(event) => setPortion(event.target.value)} maxLength={80} placeholder="e.g. One bowl" /></label>
+            <label>Spice level<CustomSelect className="management-custom-select" value={spiceLevel} onValueChange={setSpiceLevel} options={[{value:'',label:'Not specified'}, ...['Mild','Medium','Hot'].map((item) => ({ value: item, label: item }))]} ariaLabel="Spice level" /></label>
+            <label>Dietary labels<input value={dietaryTags} onChange={(event) => setDietaryTags(event.target.value)} placeholder="e.g. Vegetarian, Vegan" /><small>Separate labels with commas</small></label>
+            <label>Allergens<input value={allergens} onChange={(event) => setAllergens(event.target.value)} placeholder="e.g. Dairy, nuts, gluten" /><small>Separate allergens with commas</small></label>
+            <label className="menu-form-wide">Custom options<input value={modifierOptions} onChange={(event) => setModifierOptions(event.target.value)} placeholder="e.g. Extra sauce, no onion" /><small>Optional choices for guests; separate with commas</small></label>
+          </div>
+          <div className="menu-form-actions"><span><strong>Photo is required.</strong> Guests see it on the digital menu.</span><div><Dialog.Close asChild><Button type="button" variant="outline" disabled={savingItem}>Cancel</Button></Dialog.Close><Button className="button-primary" type="submit" disabled={savingItem}>{savingItem ? 'Saving item…' : 'Save menu item'}</Button></div></div>
         </form>
-      )}
+      </Dialog.Content></Dialog.Portal></Dialog.Root>
       <section className="panel menu-manager">
         <div className="panel-inner">
-          <SectionHeading title="Menu items" meta="Changes appear on the guest menu" />
+          <div className="menu-list-heading"><SectionHeading title="Menu items" meta="Changes appear on the guest menu" /><div className="menu-view-tabs" role="group" aria-label="Menu item view"><button type="button" aria-pressed={view === 'grid'} className={view === 'grid' ? 'selected' : ''} aria-label="Grid view" title="Grid view" onClick={() => setView('grid')}><LayoutGrid size={17}/><span>Grid</span></button><button type="button" aria-pressed={view === 'list'} className={view === 'list' ? 'selected' : ''} aria-label="List view" title="List view" onClick={() => setView('list')}><List size={17}/><span>List</span></button></div></div>
           <div className="tabs-row" role="group" aria-label="Filter menu by category">{menuTabs.map((item) => <button key={item} type="button" aria-pressed={category === item} className={`tab-button ${category === item ? 'active' : ''}`} onClick={() => setCategory(item)}>{item}</button>)}</div>
-          <div className="menu-table">
+          {view === 'list' ? <div className="menu-table">
             <div className="menu-table-head"><span>Item</span><span>Category</span><span>Price</span><span>Availability</span></div>
             {visible.map((item) => (
               <div className="menu-table-row" key={item.id}>
-                <div className="menu-item-cell"><span className={`food-thumb thumb-${item.id}`}>{item.name.slice(0, 1)}</span><div><strong>{item.name}</strong><small>{item.description}</small></div></div>
+                <div className="menu-item-cell">{item.photoUrl ? <img className="food-thumb menu-row-photo" src={item.photoUrl} alt="" /> : <span className={`food-thumb thumb-${item.id}`}>{item.name.slice(0, 1)}</span>}<div><strong>{item.name}</strong><small>{item.description}</small></div></div>
                 <span className="menu-item-category"><span className="menu-cell-label">Category</span>{item.category}</span>
                 <strong className="menu-item-price"><span className="menu-cell-label">Price</span>{money(item.price)}</strong>
                 <button type="button" className={`availability-toggle ${item.available ? 'on' : ''}`} onClick={() => toggleMenu(item.id)} aria-label={`Toggle ${item.name} availability`}><i />{item.available ? 'Available' : 'Unavailable'}</button>
               </div>
             ))}
-          </div>
+          </div> : <div className="menu-item-grid">{visible.map((item) => <article className="menu-item-card" key={item.id}><div className={`menu-card-photo menu-card-photo-${item.category.toLowerCase().replace(/\s+/g, '-')}`}>{item.photoUrl || item.id === 'pasta' ? <img src={item.photoUrl || '/images/truffle-mushroom-pasta.png'} alt={item.name} /> : <div className="menu-card-illustration" aria-hidden="true">{item.category === 'Drinks' ? <Coffee/> : item.category === 'Desserts' ? <CakeSlice/> : item.category === 'Small plates' ? <Soup/> : <ChefHat/>}<span>{item.category === 'Drinks' ? 'Freshly poured' : item.category === 'Desserts' ? 'Made in house' : item.category === 'Small plates' ? 'Seasonal ingredients' : 'Made to order'}</span></div>}<em className={item.available ? 'available' : ''}>{item.available ? 'Available' : 'Unavailable'}</em></div><div className="menu-card-content"><span>{item.category}</span><h3>{item.name}</h3><p>{item.description}</p>{(item.dietaryTags?.length || item.allergens?.length) ? <small>{item.dietaryTags?.join(' · ')}{item.dietaryTags?.length && item.allergens?.length ? ' · ' : ''}{item.allergens?.length ? `Contains: ${item.allergens.join(', ')}` : ''}</small> : null}<div><strong>{money(item.price)}</strong><button type="button" className={`availability-toggle ${item.available ? 'on' : ''}`} onClick={() => toggleMenu(item.id)} aria-label={`Toggle ${item.name} availability`}><i />{item.available ? 'Available' : 'Unavailable'}</button></div></div></article>)}</div>}
         </div>
       </section>
     </div>

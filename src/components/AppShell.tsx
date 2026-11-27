@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router'
-import { Bell, BookOpen, ChartColumnIncreasing, ChefHat, LayoutDashboard, Menu, MonitorPlay, PanelLeftClose, Search, Settings, Store, Utensils, Users, WalletCards, X } from 'lucide-react'
+import { Bell, BookOpen, ChefHat, LayoutDashboard, Menu, MonitorPlay, PanelLeftClose, Search, Settings, Store, Utensils, Users, WalletCards, X } from 'lucide-react'
 import { OverviewSkeleton } from './Skeletons'
 import { CustomSelect } from './CustomSelect'
 import { buildNotifications } from '../lib/notifications'
@@ -123,12 +123,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           <NavLink to="/pickup" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}><ChefHat size={17} /><span>Pickup / expo</span></NavLink>
         </nav>
         <div className="sidebar-spacer" />
-        {isManager && <div className="upgrade-card">
-          <div className="upgrade-icon"><ChartColumnIncreasing size={16} /></div>
-          <strong>Service insights</strong>
-          <p>Review sales, order volume and guest feedback.</p>
-          <button type="button" onClick={() => navigate('/insights')}>Open insights <span>↗</span></button>
-        </div>}
         {isManager && <NavLink to="/settings" className={({ isActive }) => `nav-link settings-link ${isActive ? 'active' : ''}`}><Settings size={17} /><span>Settings</span></NavLink>}
         <button className="user-profile" type="button" onClick={() => { void signOut().then(() => navigate('/login')) }} aria-label="Sign out of smartkitchen">
           <span className="profile-avatar">{session?.user.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'SK'}</span>

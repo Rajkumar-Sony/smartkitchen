@@ -5,7 +5,7 @@ import { z } from 'zod'
 
 type ApiEnv = { Variables: { supabase: ReturnType<typeof createServerClient>; user: { id: string; email?: string }; membership: { restaurant_id: string; role: string; display_name: string }; restaurant: { id: string; name: string; is_demo: boolean } } }
 type DbTable = { id: string; public_id: string; seats: number; status: string; guests: number; server_name: string; seated_at: string | null; shape: string; row_num: number; column_num: number }
-type DbMenuItem = { public_id: string; name: string; category: string; description: string; price_paise: number; is_available: boolean; modifier_options: string[] }
+type DbMenuItem = { public_id: string; name: string; category: string; description: string; price_paise: number; is_available: boolean; modifier_options: string[]; portion: string; spice_level: 'Mild' | 'Medium' | 'Hot' | null; dietary_tags: string[]; allergens: string[]; photo_url: string | null }
 type DbOrder = { id: string; public_id: string; table_id: string | null; status: string; source: string; fulfillment: string; server_name: string; payment_status: string; discount_paise: number; created_at: string; order_items: { id: string; name_snapshot: string; quantity: number; unit_price_paise: number; note: string | null; modifiers: string[] }[]; payments: { id: string; method: string; outcome: string; amount_paise: number; tip_paise: number; created_at: string; payment_allocations?: { order_item_id: string; amount_paise: number }[] }[] }
 type DbRequest = { id: string; table_id: string; kind: string; status: string; created_at: string }
 type DbReservation = { id: string; guest_name: string; party_size: number; reserved_at: string; table_id: string | null; status: string }
@@ -192,7 +192,7 @@ app.get('/workspace', async (c) => {
     restaurant: restaurant.data,
     servicePeriod: settings.data?.service_period || 'dinner',
     tables: tableRows.map((row) => ({ id: row.public_id, seats: row.seats, status: row.status, guests: row.guests, server: row.server_name, since: row.seated_at ? Date.parse(row.seated_at) : Date.now(), total: tableTotals.get(row.id) || 0, shape: row.shape, row: row.row_num, column: row.column_num })),
-    menu: menuRows.map((row) => ({ id: row.public_id, name: row.name, category: row.category, description: row.description, price: row.price_paise / 100, available: row.is_available, modifierOptions: row.modifier_options })),
+    menu: menuRows.map((row) => ({ id: row.public_id, name: row.name, category: row.category, description: row.description, price: row.price_paise / 100, available: row.is_available, modifierOptions: row.modifier_options, portion: row.portion, spiceLevel: row.spice_level || undefined, dietaryTags: row.dietary_tags, allergens: row.allergens, photoUrl: row.photo_url || undefined })),
     orders: orderRows.map((row) => ({ id: row.public_id, tableId: tableRows.find((table) => table.id === row.table_id)?.public_id || 'TAKEAWAY', status: row.status, items: (row.order_items || []).map((item: { id: string; name_snapshot: string; quantity: number; unit_price_paise: number; note: string | null; modifiers: string[] }) => ({ name: item.name_snapshot, qty: item.quantity, price: item.unit_price_paise / 100, note: item.note || undefined, modifiers: item.modifiers })), createdAt: Date.parse(row.created_at), server: row.server_name, source: row.source, fulfillment: row.fulfillment, paymentStatus: row.payment_status, payments: (row.payments || []).map((payment: { id: string; method: string; outcome: string; amount_paise: number; tip_paise: number; created_at: string; payment_allocations?: { order_item_id: string; amount_paise: number }[] }) => ({ id: payment.id, method: payment.method, outcome: payment.outcome, amount: payment.amount_paise / 100, tip: payment.tip_paise / 100, createdAt: Date.parse(payment.created_at), allocations: (payment.payment_allocations || []).map((allocation) => ({ orderId: row.public_id, itemIndex: (row.order_items || []).findIndex((item: { id: string }) => item.id === allocation.order_item_id), amount: allocation.amount_paise / 100 })) })), discountAmount: row.discount_paise / 100 })),
     requests: requestRows.map((row) => ({ id: row.id, tableId: tableRows.find((table) => table.id === row.table_id)?.public_id || '', kind: row.kind, status: row.status, createdAt: Date.parse(row.created_at) })),
     reservations: reservationRows.map((row) => ({ id: row.id, name: row.guest_name, party: row.party_size, time: new Date(row.reserved_at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }), tableId: tableRows.find((table) => table.id === row.table_id)?.public_id, status: row.status })),
@@ -403,12 +403,31 @@ app.post('/menu', async (c) => {
   const auth = await requireUser(c)
   if ('response' in auth) return auth.response
   if (!['owner','manager'].includes(auth.membership.role)) return c.json({ error: 'forbidden', message: 'Manager access is required.' }, 403)
-  const input = z.object({ name: z.string().trim().min(1).max(120), price: z.number().finite().min(0).max(1_000_000), category: z.string().trim().min(1).max(60) }).safeParse(await c.req.json().catch(() => null))
+  const form = await c.req.formData().catch(() => null)
+  if (!form) return c.json({ error: 'invalid_input', message: 'Submit the menu item details and photo.' }, 400)
+  const list = (value: FormDataEntryValue | null, max = 12) => typeof value === 'string' ? value.split(',').map((part) => part.trim()).filter(Boolean).slice(0, max) : []
+  const raw = { name: form.get('name'), description: form.get('description'), category: form.get('category'), price: Number(form.get('price')), portion: form.get('portion'), spiceLevel: form.get('spiceLevel') || null, dietaryTags: list(form.get('dietaryTags')), allergens: list(form.get('allergens')), modifierOptions: list(form.get('modifierOptions')) }
+  const input = z.object({ name: z.string().trim().min(1).max(120), description: z.string().trim().min(1).max(500), price: z.number().finite().min(1).max(1_000_000), category: z.string().trim().min(1).max(60), portion: z.string().trim().max(80), spiceLevel: z.enum(['Mild','Medium','Hot']).nullable(), dietaryTags: z.array(z.string().max(40)).max(8), allergens: z.array(z.string().max(40)).max(12), modifierOptions: z.array(z.string().max(80)).max(12) }).safeParse(raw)
   if (!input.success) return c.json({ error: 'invalid_input', message: 'Check the name, category, and price.' }, 400)
+  const photo = form.get('photo')
+  if (!(photo instanceof File) || photo.size < 1 || photo.size > 4 * 1024 * 1024 || !['image/jpeg','image/png','image/webp'].includes(photo.type)) return c.json({ error: 'invalid_photo', message: 'Add a JPG, PNG, or WebP photo under 4 MB.' }, 400)
+  const imageHeader = new Uint8Array(await photo.slice(0, 12).arrayBuffer())
+  const isJpeg = imageHeader[0] === 0xff && imageHeader[1] === 0xd8 && imageHeader[2] === 0xff
+  const isPng = imageHeader[0] === 0x89 && imageHeader[1] === 0x50 && imageHeader[2] === 0x4e && imageHeader[3] === 0x47 && imageHeader[4] === 0x0d && imageHeader[5] === 0x0a && imageHeader[6] === 0x1a && imageHeader[7] === 0x0a
+  const isWebp = String.fromCharCode(...imageHeader.slice(0, 4)) === 'RIFF' && String.fromCharCode(...imageHeader.slice(8, 12)) === 'WEBP'
+  if (!(photo.type === 'image/jpeg' && isJpeg) && !(photo.type === 'image/png' && isPng) && !(photo.type === 'image/webp' && isWebp)) return c.json({ error: 'invalid_photo', message: 'This file is not a valid JPG, PNG, or WebP image.' }, 400)
   const publicId = `custom-${crypto.randomUUID()}`
-  const { error } = await auth.supabase.from('menu_items').insert({ restaurant_id: auth.membership.restaurant_id, public_id: publicId, name: input.data.name, category: input.data.category, description: 'Added for this service', price_paise: Math.round(input.data.price * 100), is_available: true })
-  if (error) return c.json({ error: 'menu_create_failed', message: 'The menu item could not be added.' }, 400)
-  return c.json({ ok: true }, 201)
+  const extension = photo.type === 'image/jpeg' ? 'jpg' : photo.type === 'image/png' ? 'png' : 'webp'
+  const objectPath = `${auth.membership.restaurant_id}/${publicId}.${extension}`
+  const { data: uploaded, error: uploadError } = await auth.supabase.storage.from('menu-item-photos').upload(objectPath, new Uint8Array(await photo.arrayBuffer()), { contentType: photo.type, upsert: false, cacheControl: '3600' })
+  if (uploadError || !uploaded) return c.json({ error: 'photo_upload_failed', message: 'The photo could not be uploaded. Try another image.' }, 400)
+  const photoUrl = auth.supabase.storage.from('menu-item-photos').getPublicUrl(uploaded.path).data.publicUrl
+  const { error } = await auth.supabase.from('menu_items').insert({ restaurant_id: auth.membership.restaurant_id, public_id: publicId, name: input.data.name, category: input.data.category, description: input.data.description, price_paise: Math.round(input.data.price * 100), is_available: true, modifier_options: input.data.modifierOptions, portion: input.data.portion, spice_level: input.data.spiceLevel, dietary_tags: input.data.dietaryTags, allergens: input.data.allergens, photo_url: photoUrl })
+  if (error) {
+    await auth.supabase.storage.from('menu-item-photos').remove([uploaded.path])
+    return c.json({ error: 'menu_create_failed', message: 'The menu item could not be saved.' }, 400)
+  }
+  return c.json({ ok: true, id: publicId }, 201)
 })
 
 app.post('/notifications/read', async (c) => {

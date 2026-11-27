@@ -35,7 +35,7 @@ type RestaurantState = {
   markAllNotificationsRead: () => void
   setServicePeriod: (period: ServicePeriod) => void
   toggleMenu: (id: string) => void
-  addMenuItem: (input: { name: string; price: number; category: string }) => void
+  addMenuItem: (input: Pick<MenuItem, 'name' | 'price' | 'category'> & Partial<Omit<MenuItem, 'id' | 'available' | 'name' | 'price' | 'category'>> & { id?: string }) => void
   requestHelp: (tableId: string, publicDemo?: boolean) => void
   setScenario: (scenario: Scenario) => void
   setLocale: (locale: 'en' | 'hi') => void
@@ -314,8 +314,8 @@ export const useRestaurant = create<RestaurantState>((set, get) => ({
   },
   setServicePeriod: (servicePeriod) => { persistQuietly('/settings/service-period', 'PATCH', { servicePeriod }); set({ servicePeriod }) },
   toggleMenu: (id) => { const item = get().menu.find((candidate) => candidate.id === id); if (item) persistQuietly(`/menu/${encodeURIComponent(id)}/availability`, 'PATCH', { available: !item.available }); set((state) => ({ menu: state.menu.map((candidate) => candidate.id === id ? { ...candidate, available: !candidate.available } : candidate) })) },
-  addMenuItem: ({ name, price, category }) => { persistQuietly('/menu', 'POST', { name, price, category }); set((state) => ({
-    menu: [...state.menu, { id: generatedId('custom'), name: name.trim(), category, description: 'Added for this service', price, available: true }],
+  addMenuItem: (input) => { set((state) => ({
+    menu: [...state.menu, { ...input, id: input.id || generatedId('custom'), name: input.name.trim(), description: input.description || '', available: true }],
   })) },
   requestHelp: (tableId, publicDemo = false) => { persistQuietly(publicDemo ? '/demo/requests' : '/requests', 'POST', publicDemo ? { tableId } : { tableId, kind: 'Guest assistance' }, { refreshWorkspace: !publicDemo }); set((state) => ({ requests: [{ id: generatedId('REQ'), tableId, kind: 'Guest assistance', status: 'open' as const, createdAt: Date.now() }, ...state.requests] })) },
   setScenario: (scenario) => {

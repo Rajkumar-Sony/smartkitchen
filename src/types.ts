@@ -23,5 +23,5 @@ export type RestaurantTable = {
 export type Reservation = { id: string; name: string; party: number; time: string; tableId?: string; status: ReservationStatus }
 export type WaitlistEntry = { id: string; name: string; party: number; quotedMinutes: number; status: WaitStatus; createdAt: number }
 export type StaffNote = { id: string; title: string; body: string; href: string; createdAt: number; read: boolean }
-export type MenuItem = { id: string; name: string; category: string; description: string; price: number; available: boolean; tag?: string; portion?: string; spiceLevel?: 'Mild' | 'Medium' | 'Hot'; allergens?: string[]; modifierOptions?: string[] }
+export type MenuItem = { id: string; name: string; category: string; description: string; price: number; available: boolean; tag?: string; portion?: string; spiceLevel?: 'Mild' | 'Medium' | 'Hot'; allergens?: string[]; modifierOptions?: string[]; dietaryTags?: string[]; photoUrl?: string }
 export type AddOrderOptions = { source?: OrderSource; fulfillment?: Fulfillment; status?: OrderStatus; paymentStatus?: PaymentStatus; discountAmount?: number; publicDemo?: boolean }

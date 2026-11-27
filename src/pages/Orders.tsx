@@ -73,7 +73,7 @@ export function Orders({ embedded = false }: { embedded?: boolean }) {
                     {order.status === 'awaitingPayment'
                       ? <Button variant="outline" onClick={() => recordDemoPayment({ tableId: order.tableId, orderId: order.id, amount: due, method: 'cash', outcome: 'approved' })}>Record payment</Button>
                       : <Button variant="outline" disabled={order.status === 'served' || order.status === 'pickedUp'} onClick={() => advanceOrder(order.id)}>{order.status === 'new' ? 'Start prep' : order.status === 'preparing' ? 'Mark ready' : order.status === 'ready' ? 'Serve' : 'Done'} <ArrowRight size={14} /></Button>}
-                    {order.tableId === 'TAKEAWAY' ? <span /> : <Link className="order-table-link" to={`/?table=${order.tableId}`}>Table</Link>}
+                    {order.tableId === 'TAKEAWAY' ? null : <Link className="order-table-link" aria-label={`Open table ${tableNumber(order.tableId)} on floor plan`} to={`/?table=${order.tableId}`}>Table</Link>}
                   </article>
                 )
               })}
